@@ -1,0 +1,10 @@
+{
+  "localApi": {
+    "baseUrl": "http://14.103.170.18:5000",
+    "timeout": 30000
+  },
+  "app": {
+    "name": "聚梦",
+    "version": "1.2.0"
+  }
+}

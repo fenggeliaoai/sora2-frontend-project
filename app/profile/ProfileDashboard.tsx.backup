@@ -1,0 +1,3189 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import Header from '../../components/Header';
+import Footer from '../../components/Footer';
+import Link from 'next/link';
+import { useConfig, useServiceConfig, useServiceUrl } from '../../utils/configContext';
+import ServiceConfigTab from './components/ServiceConfigTab';
+import PlatformAccountsTab from './components/PlatformAccountsTab';
+
+// TypeScript 接口定义
+interface ProjectStats {
+  total_projects: number;
+  monthly_projects: number;
+  favorite_projects: number;
+  type_stats: { [key: string]: number };
+  status_stats: { [key: string]: number };
+}
+
+interface Project {
+  id: string;
+  project_name: string;
+  project_type: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  is_favorite: boolean;
+  project_data?: any;
+  result_data?: any;
+  files?: any;
+  tags?: string;
+}
+
+interface TaskStats {
+  total_tasks: number;
+  platform_stats: { [key: string]: number };
+  status_stats: { [key: string]: number };
+  success_rate: number;
+  monthly_tasks: number;
+}
+
+interface UserActivityStats {
+  total_usage_time: number;
+  login_count: number;
+  storage_used: number;
+  ai_calls: number;
+  weekly_activity: number;
+  favorite_count: number;
+}
+
+// 数字人项目相关接口定义
+interface DigitalHumanCallParams {
+  model_id?: number;
+  model_name?: string;
+  audio_path?: string;
+  audio_input_mode?: string;
+  video_aspect_ratio?: string | null;
+  task_creation_time?: string;
+}
+
+interface DigitalHumanExecutionResult {
+  task_id?: string;
+  video_url?: string;
+  workflow_id?: string;
+  workflow_run_id?: string;
+  elapsed_time?: number;
+  status?: string;
+  success?: boolean;
+  progress?: number;
+  created_at?: number;
+  finished_at?: number;
+}
+
+interface DigitalHumanResultData {
+  model_id?: number;
+  model_name?: string;
+  audio_path?: string;
+  audio_input_mode?: string;
+  video_aspect_ratio?: string | null;
+  task_creation_time?: string;
+  completion_time?: string;
+  task_id?: string;
+  video_url?: string;
+  workflow_id?: string;
+  workflow_run_id?: string;
+  elapsed_time?: number;
+  final_status?: DigitalHumanExecutionResult;
+}
+
+export default function ProfileDashboard() {
+  const mainApiUrl = useServiceUrl('main_api');
+  
+  // 定义所有可能的标签页类型
+  type TabType = 'overview' | 'projects' | 'accounts' | 'settings' | 'billing' | 'security' | 'services';
+  
+  const [activeTab, setActiveTab] = useState<TabType>('overview');
+  const [isEditing, setIsEditing] = useState(false);
+  const [userInfo, setUserInfo] = useState({
+    id: '',
+    username: '',
+    email: '',
+    phone: '',
+    last_login: '',
+    avatar: '',
+    role: '',
+    created_at: '',
+    login_count: 0
+  });
+  const [userLoading, setUserLoading] = useState(true);
+
+  // 密码修改相关状态
+  const [passwordData, setPasswordData] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: ''
+  });
+  const [passwordLoading, setPasswordLoading] = useState(false);
+  const [passwordErrors, setPasswordErrors] = useState({
+    currentPassword: '',
+    newPassword: '', 
+    confirmPassword: '',
+    general: ''
+  });
+  const [passwordSuccess, setPasswordSuccess] = useState({
+    show: false,
+    message: ''
+  });
+
+  const handleSave = async () => {
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(`${mainApiUrl}/api/users/${userInfo.id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          phone: userInfo.phone
+        })
+      });
+      
+      const data = await response.json();
+      if (response.ok) {
+        setIsEditing(false);
+        alert('信息更新成功！');
+        fetchUserInfo(); // 重新获取数据
+      } else {
+        alert(data.error || '更新失败');
+      }
+    } catch (error) {
+      console.error('更新用户信息失败:', error);
+      alert('更新失败');
+    }
+  };
+
+  // 密码表单验证
+  const validatePasswordForm = () => {
+    const errors = {
+      currentPassword: '',
+      newPassword: '',
+      confirmPassword: '',
+      general: ''
+    };
+    
+    if (!passwordData.currentPassword) {
+      errors.currentPassword = '请输入当前密码';
+    }
+    
+    if (!passwordData.newPassword) {
+      errors.newPassword = '请输入新密码';
+    } else if (passwordData.newPassword.length < 6) {
+      errors.newPassword = '新密码长度不能少于6位';
+    }
+    
+    if (!passwordData.confirmPassword) {
+      errors.confirmPassword = '请确认新密码';
+    } else if (passwordData.newPassword !== passwordData.confirmPassword) {
+      errors.confirmPassword = '两次输入的密码不一致';
+    }
+    
+    if (passwordData.currentPassword === passwordData.newPassword) {
+      errors.newPassword = '新密码不能与当前密码相同';
+    }
+    
+    setPasswordErrors(errors);
+    return !Object.values(errors).some(error => error !== '');
+  };
+
+  // 处理密码修改
+  const handlePasswordChange = async () => {
+    if (!validatePasswordForm()) {
+      return;
+    }
+    
+    setPasswordLoading(true);
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(`${mainApiUrl}/api/auth/change-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          old_password: passwordData.currentPassword,
+          new_password: passwordData.newPassword
+        })
+      });
+      
+      const data = await response.json();
+      if (response.ok) {
+        // 显示成功提示
+        setPasswordSuccess({
+          show: true,
+          message: '密码修改成功！您的新密码已生效。'
+        });
+        
+        // 重置表单
+        setPasswordData({
+          currentPassword: '',
+          newPassword: '',
+          confirmPassword: ''
+        });
+        setPasswordErrors({
+          currentPassword: '',
+          newPassword: '',
+          confirmPassword: '',
+          general: ''
+        });
+        
+        // 3秒后自动隐藏成功提示
+        setTimeout(() => {
+          setPasswordSuccess({ show: false, message: '' });
+        }, 3000);
+      } else {
+        // 清除成功提示
+        setPasswordSuccess({ show: false, message: '' });
+        setPasswordErrors(prev => ({
+          ...prev,
+          general: data.error || '密码修改失败'
+        }));
+      }
+    } catch (error) {
+      console.error('密码修改失败:', error);
+      // 清除成功提示
+      setPasswordSuccess({ show: false, message: '' });
+      setPasswordErrors(prev => ({
+        ...prev,
+        general: '网络错误，请稍后重试'
+      }));
+    } finally {
+      setPasswordLoading(false);
+    }
+  };
+
+  const baseTabs: Array<{ id: TabType; name: string; icon: string }> = [
+    { id: 'overview', name: '概览', icon: 'ri-dashboard-line' },
+    { id: 'projects', name: '我的项目', icon: 'ri-folder-line' },
+    { id: 'accounts', name: '平台账户管理', icon: 'ri-user-settings-line' },
+    { id: 'settings', name: '账户设置', icon: 'ri-settings-line' },
+    { id: 'billing', name: '账单管理', icon: 'ri-bill-line' },
+    { id: 'security', name: '安全设置', icon: 'ri-shield-line' }
+  ];
+
+  const tabs = userInfo.role === 'admin' 
+    ? [...baseTabs, { id: 'services' as TabType, name: '服务配置', icon: 'ri-server-line' }]
+    : baseTabs;
+
+  // 项目管理状态
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectStats, setProjectStats] = useState<ProjectStats>({
+    total_projects: 0,
+    monthly_projects: 0,
+    favorite_projects: 0,
+    type_stats: {},
+    status_stats: {}
+  });
+  const [loading, setLoading] = useState(false);
+  const [projectFilters, setProjectFilters] = useState({
+    type: '',
+    status: '',
+    search: '',
+    page: 1,
+    limit: 10
+  });
+  const [selectedProjects, setSelectedProjects] = useState<string[]>([]);
+  const [selectedProject, setSelectedProject] = useState<string | null>(null);
+  
+  // 分页相关状态
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(10);
+  const [totalProjects, setTotalProjects] = useState(0);
+  const [expandedProject, setExpandedProject] = useState<string | null>(null);
+  
+  // 音频播放状态管理
+  const [audioLoadingState, setAudioLoadingState] = useState<{
+    [key: string]: 'loading' | 'loaded' | 'error'
+  }>({});
+  
+  const [audioValidation, setAudioValidation] = useState<{
+    [key: string]: boolean
+  }>({});
+  
+  // 音频URL验证缓存
+  const [audioValidationCache, setAudioValidationCache] = useState<{
+    [url: string]: { valid: boolean; timestamp: number }
+  }>({});
+
+  // 视频预览模态窗口状态
+  const [videoModalOpen, setVideoModalOpen] = useState(false);
+  const [currentVideoUrl, setCurrentVideoUrl] = useState<string | null>(null);
+  const [currentVideoProjectId, setCurrentVideoProjectId] = useState<string | null>(null);
+  
+  // 视频尺寸和方向状态
+  const [videoAspectRatios, setVideoAspectRatios] = useState<{[key: string]: number}>({});
+  const [portraitVideos, setPortraitVideos] = useState<{[key: string]: boolean}>({});
+
+  // 任务统计状态
+  const [taskStats, setTaskStats] = useState<TaskStats>({
+    total_tasks: 0,
+    platform_stats: {},
+    status_stats: {},
+    success_rate: 0,
+    monthly_tasks: 0
+  });
+
+  // 用户活动统计状态
+  const [userActivity, setUserActivity] = useState<UserActivityStats>({
+    total_usage_time: 0,
+    login_count: 0,
+    storage_used: 0,
+    ai_calls: 0,
+    weekly_activity: 0,
+    favorite_count: 0
+  });
+  
+  const [statsLoading, setStatsLoading] = useState(false);
+  
+  // 发布任务状态管理
+  const [publishTaskStatuses, setPublishTaskStatuses] = useState<{
+    [taskId: string]: {
+      status: number;
+      status_name: string;
+      loading: boolean;
+      error?: string;
+    }
+  }>({});
+
+  // 项目类型映射
+  const projectTypeMap: { [key: string]: string } = {
+    'copywriting': '智能文案',
+    'tts': 'TTS转换',
+    'digital-human': '数字人生成',
+    'editing': '智能剪辑',
+    'publishing': '多平台发布'
+  };
+
+  // 状态映射
+  const statusMap: { [key: string]: string } = {
+    'draft': '草稿',
+    'processing': '进行中',
+    'completed': '已完成',
+    'failed': '失败'
+  };
+
+  // 获取项目列表
+  const fetchProjects = async () => {
+    setLoading(true);
+    try {
+      const token = localStorage.getItem('token');
+      const params = new URLSearchParams();
+      
+      // 添加分页参数
+      params.append('page', currentPage.toString());
+      params.append('limit', itemsPerPage.toString());
+      
+      // 添加筛选条件
+      if (projectFilters.type) params.append('type', projectFilters.type);
+      if (projectFilters.status) params.append('status', projectFilters.status);
+      if (projectFilters.search) params.append('search', projectFilters.search);
+      
+      const response = await fetch(`${mainApiUrl}/api/projects?${params}`, {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      
+      const data = await response.json();
+      if (data.success) {
+        setProjects(data.data.projects || []);
+        setTotalProjects(data.data.total || 0);
+      }
+    } catch (error) {
+      console.error('获取项目列表失败:', error);
+      setProjects([]);
+      setTotalProjects(0);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // 获取项目统计
+  const fetchProjectStats = async () => {
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(`${mainApiUrl}/api/projects/stats`, {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      
+      const data = await response.json();
+      if (data.success) {
+        setProjectStats(data.data);
+      }
+    } catch (error) {
+      console.error('获取项目统计失败:', error);
+    }
+  };
+
+  // 获取任务统计
+  const fetchTaskStats = async () => {
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(`${mainApiUrl}/api/publish/status`, {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      
+      const data = await response.json();
+      if (data.success && data.data) {
+        const stats = data.data;
+        // 处理平台统计
+        const platformStats: { [key: string]: number } = {};
+        const platformMap: { [key: number]: string } = {
+          1: '抖音',
+          2: '视频号',
+          3: '小红书',
+          4: '快手'
+        };
+        
+        if (stats.tasks && Array.isArray(stats.tasks)) {
+          stats.tasks.forEach((task: any) => {
+            const platformName = platformMap[task.platform] || '未知平台';
+            platformStats[platformName] = (platformStats[platformName] || 0) + 1;
+          });
+        }
+
+        // 处理状态统计
+        const statusStats: { [key: string]: number } = {};
+        const statusMap: { [key: number]: string } = {
+          0: '未开始',
+          1: '进行中', 
+          2: '已完成',
+          3: '失败',
+          4: '已取消'
+        };
+
+        if (stats.status_statistics && Array.isArray(stats.status_statistics)) {
+          stats.status_statistics.forEach((stat: any) => {
+            const statusName = statusMap[stat.status] || '未知状态';
+            statusStats[statusName] = stat.count;
+          });
+        }
+
+        // 计算成功率
+        const completed = statusStats['已完成'] || 0;
+        const failed = statusStats['失败'] || 0;
+        const total = completed + failed;
+        const successRate = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+        setTaskStats({
+          total_tasks: stats.total_count || 0,
+          platform_stats: platformStats,
+          status_stats: statusStats,
+          success_rate: successRate,
+          monthly_tasks: Math.floor((stats.total_count || 0) / 3) // 模拟月度数据
+        });
+      }
+    } catch (error) {
+      console.error('获取任务统计失败:', error);
+      // 设置默认模拟数据
+      setTaskStats({
+        total_tasks: 25,
+        platform_stats: { '抖音': 10, '视频号': 8, '小红书': 4, '快手': 3 },
+        status_stats: { '已完成': 20, '进行中': 3, '失败': 1, '未开始': 1 },
+        success_rate: 95,
+        monthly_tasks: 8
+      });
+    }
+  };
+
+  // 获取用户活动统计
+  const fetchUserActivity = async () => {
+    try {
+      const token = localStorage.getItem('token');
+      // 模拟数据，实际环境需要真实API
+      setUserActivity({
+        total_usage_time: 168, // 小时
+        login_count: userInfo.login_count || 45,
+        storage_used: 1.2, // GB
+        ai_calls: 328,
+        weekly_activity: 85, // 百分比
+        favorite_count: projectStats.favorite_projects || 0
+      });
+    } catch (error) {
+      console.error('获取用户活动统计失败:', error);
+    }
+  };
+
+  // 获取发布任务状态
+  const fetchPublishTaskStatus = async (taskId: string) => {
+    // 设置加载状态
+    setPublishTaskStatuses(prev => ({
+      ...prev,
+      [taskId]: { ...prev[taskId], loading: true, error: undefined }
+    }));
+
+    try {
+      const response = await fetch(`${mainApiUrl}/api/publish/status?task_id=${taskId}`);
+      const data = await response.json();
+
+      if (response.ok && data.success && data.data?.tasks?.length > 0) {
+        const taskData = data.data.tasks[0];
+        const statusNames: { [key: number]: string } = {
+          0: '未开始',
+          1: '进行中', 
+          2: '已完成',
+          3: '失败',
+          4: '已取消'
+        };
+
+        setPublishTaskStatuses(prev => ({
+          ...prev,
+          [taskId]: {
+            status: taskData.status,
+            status_name: statusNames[taskData.status] || '未知',
+            loading: false
+          }
+        }));
+      } else {
+        throw new Error(data.error || '获取任务状态失败');
+      }
+    } catch (error) {
+      console.error('获取发布任务状态失败:', error);
+      setPublishTaskStatuses(prev => ({
+        ...prev,
+        [taskId]: {
+          ...prev[taskId],
+          loading: false,
+          error: error instanceof Error ? error.message : '网络错误'
+        }
+      }));
+    }
+  };
+
+  // 获取用户信息
+  const fetchUserInfo = async () => {
+    setUserLoading(true);
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch('/api/auth/me', {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      
+      const data = await response.json();
+      if (response.ok && data.user) {
+        setUserInfo({
+          id: data.user.id || '',
+          username: data.user.username || '',
+          email: data.user.email || '',
+          phone: data.user.phone || '未设置',
+          last_login: data.user.last_login || '',
+          avatar: data.user.avatar_url || '',
+          role: data.user.role || '',
+          created_at: data.user.created_at || '',
+          login_count: data.user.login_count || 0
+        });
+      }
+    } catch (error) {
+      console.error('获取用户信息失败:', error);
+    } finally {
+      setUserLoading(false);
+    }
+  };
+
+  // 删除项目
+  const deleteProject = async (projectId: string) => {
+    if (!confirm('确定要删除这个项目吗？')) return;
+    
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(`${mainApiUrl}/api/projects/${projectId}`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      
+      const data = await response.json();
+      if (data.success) {
+        fetchProjects();
+        fetchProjectStats();
+      } else {
+        alert(data.message || '删除失败');
+      }
+    } catch (error) {
+      console.error('删除项目失败:', error);
+      alert('删除失败');
+    }
+  };
+
+  // 批量删除项目
+  const batchDeleteProjects = async () => {
+    if (selectedProjects.length === 0) {
+      alert('请选择要删除的项目');
+      return;
+    }
+    
+    if (!confirm(`确定要删除选中的 ${selectedProjects.length} 个项目吗？`)) return;
+    
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(`${mainApiUrl}/api/projects/batch`, {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ project_ids: selectedProjects })
+      });
+      
+      const data = await response.json();
+      if (data.success) {
+        setSelectedProjects([]);
+        fetchProjects();
+        fetchProjectStats();
+      } else {
+        alert(data.message || '删除失败');
+      }
+    } catch (error) {
+      console.error('批量删除失败:', error);
+      alert('删除失败');
+    }
+  };
+
+  // 切换收藏状态
+  const toggleFavorite = async (projectId: string, currentStatus: boolean) => {
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(`${mainApiUrl}/api/projects/${projectId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ is_favorite: !currentStatus })
+      });
+      
+      const data = await response.json();
+      if (data.success) {
+        fetchProjects();
+        fetchProjectStats();
+      }
+    } catch (error) {
+      console.error('更新收藏状态失败:', error);
+    }
+  };
+
+  // 分页处理函数
+  const handlePageChange = (page: number) => {
+    setCurrentPage(page);
+    setExpandedProject(null); // 切换页面时收起详情
+  };
+
+  const handleItemsPerPageChange = (newItemsPerPage: number) => {
+    setItemsPerPage(newItemsPerPage);
+    setCurrentPage(1); // 重置到第一页
+    setExpandedProject(null); // 收起详情
+  };
+
+  const handleFilterChange = (newFilters: typeof projectFilters) => {
+    setProjectFilters(newFilters);
+    setCurrentPage(1); // 筛选变化时重置到第一页
+    setExpandedProject(null); // 收起详情
+  };
+
+  // 计算分页信息
+  const totalPages = Math.ceil(totalProjects / itemsPerPage);
+  const startItem = (currentPage - 1) * itemsPerPage + 1;
+  const endItem = Math.min(currentPage * itemsPerPage, totalProjects);
+
+  // 切换项目详情展开状态
+  const toggleProjectDetails = (projectId: string) => {
+    setExpandedProject(expandedProject === projectId ? null : projectId);
+  };
+
+  // 音频加载状态处理函数
+  const handleAudioLoad = (projectId: string, index: number, state: 'loading' | 'loaded' | 'error') => {
+    const key = `${projectId}_audio_${index}`;
+    setAudioLoadingState(prev => ({
+      ...prev,
+      [key]: state
+    }));
+  };
+
+  // 音频URL验证函数（带缓存和防重复机制）
+  const validateAudioUrl = async (projectId: string, index: number, url: string) => {
+    const key = `${projectId}_audio_${index}`;
+    const now = Date.now();
+    const CACHE_DURATION = 5 * 60 * 1000; // 5分钟缓存
+    
+    // 检查缓存
+    if (audioValidationCache[url] && (now - audioValidationCache[url].timestamp) < CACHE_DURATION) {
+      const cached = audioValidationCache[url];
+      setAudioValidation(prev => ({
+        ...prev,
+        [key]: cached.valid
+      }));
+      return cached.valid;
+    }
+    
+    try {
+      console.log('验证音频URL (缓存未命中):', url);
+      const response = await fetch(url, { method: 'HEAD' });
+      const isValid = response.ok;
+      
+      // 更新缓存
+      setAudioValidationCache(prev => ({
+        ...prev,
+        [url]: { valid: isValid, timestamp: now }
+      }));
+      
+      // 更新验证状态
+      setAudioValidation(prev => ({
+        ...prev,
+        [key]: isValid
+      }));
+      
+      return isValid;
+    } catch (error) {
+      console.error('音频URL验证失败:', error, url);
+      
+      // 缓存失败结果
+      setAudioValidationCache(prev => ({
+        ...prev,
+        [url]: { valid: false, timestamp: now }
+      }));
+      
+      setAudioValidation(prev => ({
+        ...prev,
+        [key]: false
+      }));
+      return false;
+    }
+  };
+
+  // 视频加载处理函数
+  const handleVideoLoad = (projectId: string, videoUrl: string) => {
+    return (event: React.SyntheticEvent<HTMLVideoElement>) => {
+      const video = event.currentTarget;
+      const aspectRatio = video.videoWidth / video.videoHeight;
+      const isPortrait = aspectRatio < 1;
+      
+      setVideoAspectRatios(prev => ({
+        ...prev,
+        [projectId]: aspectRatio
+      }));
+      
+      setPortraitVideos(prev => ({
+        ...prev,
+        [projectId]: isPortrait
+      }));
+    };
+  };
+
+  // 项目相关请求 - 只在项目页面执行
+  useEffect(() => {
+    if (activeTab === 'projects' || activeTab === 'overview') {
+      fetchProjects();
+      fetchProjectStats();
+      fetchTaskStats();
+      fetchUserActivity();
+    }
+  }, [activeTab, projectFilters]);
+
+  // 分页相关请求 - 只在项目页面且分页状态变化时执行
+  useEffect(() => {
+    if (activeTab === 'projects') {
+      fetchProjects();
+    }
+  }, [currentPage, itemsPerPage]);
+
+  // 设置页面请求
+  useEffect(() => {
+    if (activeTab === 'settings') {
+      fetchUserInfo();
+    }
+  }, [activeTab]);
+
+  // 音频URL验证 - 仅在项目展开时执行一次
+  useEffect(() => {
+    if (expandedProject) {
+      const project = projects.find(p => p.id === expandedProject);
+      if (project && project.project_type === 'tts' && project.result_data) {
+        try {
+          const resultData = typeof project.result_data === 'string' ? JSON.parse(project.result_data) : project.result_data;
+          if (resultData?.results && Array.isArray(resultData.results)) {
+            resultData.results.forEach((result: any, index: number) => {
+              if (result.audio_url) {
+                // 只验证缓存中不存在或已过期的URL
+                const now = Date.now();
+                const CACHE_DURATION = 5 * 60 * 1000; // 5分钟缓存
+                if (!audioValidationCache[result.audio_url] || 
+                    (now - audioValidationCache[result.audio_url].timestamp) >= CACHE_DURATION) {
+                  validateAudioUrl(expandedProject, index, result.audio_url);
+                }
+              }
+            });
+          }
+        } catch (error) {
+          console.error('解析TTS结果数据失败:', error);
+        }
+      }
+      
+      // 处理发布项目的任务状态获取
+      if (project && project.project_type === 'publishing' && project.result_data) {
+        try {
+          const resultData = typeof project.result_data === 'string' ? JSON.parse(project.result_data) : project.result_data;
+          if (resultData?.tasks && Array.isArray(resultData.tasks)) {
+            resultData.tasks.forEach((task: any) => {
+              if (task.task_id && !publishTaskStatuses[task.task_id]) {
+                fetchPublishTaskStatus(task.task_id);
+              }
+            });
+          }
+        } catch (error) {
+          console.error('解析Publishing结果数据失败:', error);
+        }
+      }
+    }
+  }, [expandedProject, projects, audioValidationCache, publishTaskStatuses]);
+
+  // ESC键关闭视频模态窗口
+  useEffect(() => {
+    const handleEscKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && videoModalOpen) {
+        setVideoModalOpen(false);
+        setCurrentVideoUrl(null);
+        setCurrentVideoProjectId(null);
+      }
+    };
+
+    if (videoModalOpen) {
+      document.addEventListener('keydown', handleEscKey);
+      // 防止页面滚动
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = 'unset';
+    }
+
+    return () => {
+      document.removeEventListener('keydown', handleEscKey);
+      document.body.style.overflow = 'unset';
+    };
+  }, [videoModalOpen]);
+
+  // 更新统计数据
+  const updatedStatsData = [
+    { label: '总项目数', value: projectStats.total_projects.toString(), icon: 'ri-folder-line', color: 'blue' },
+    { label: '本月项目', value: projectStats.monthly_projects.toString(), icon: 'ri-time-line', color: 'green' },
+    { label: '收藏项目', value: projectStats.favorite_projects.toString(), icon: 'ri-heart-line', color: 'red' },
+    { label: '已完成', value: (projectStats.status_stats?.completed || 0).toString(), icon: 'ri-check-line', color: 'purple' }
+  ];
+
+  const statsData = updatedStatsData;
+
+  return (
+      <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-purple-50">
+      <Header />
+      
+      <div className="pt-20 pb-16 px-4">
+        <div className="max-w-7xl mx-auto">
+          {/* 用户信息卡片 */}
+          <div className="bg-white/80 backdrop-blur-lg rounded-2xl shadow-xl border border-white/20 p-8 mb-8">
+            <div className="flex items-center justify-between mb-6">
+              <div className="flex items-center space-x-6">
+                <div className="w-20 h-20 bg-gradient-to-r from-blue-600 to-purple-600 rounded-full flex items-center justify-center">
+                  <i className="ri-user-line text-white text-3xl"></i>
+                </div>
+                <div>
+                  <h1 className="text-2xl font-bold text-gray-900 mb-2">{userInfo.username}</h1>
+                  <p className="text-gray-600 mb-1">{userInfo.email}</p>
+                  <p className="text-gray-500 text-sm">{userInfo.role === 'admin' ? '管理员账户' : '普通用户'}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsEditing(!isEditing)}
+                className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+              >
+                {isEditing ? '保存' : '编辑资料'}
+              </button>
+            </div>
+            
+            {/* 统计数据 */}
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+              {statsData.map((stat, index) => (
+                <div key={index} className="bg-white/60 rounded-xl p-6 border border-white/30">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-gray-600 text-sm mb-1">{stat.label}</p>
+                      <p className="text-2xl font-bold text-gray-900">{stat.value}</p>
+                    </div>
+                    <div className={`w-12 h-12 bg-${stat.color}-100 rounded-lg flex items-center justify-center`}>
+                      <i className={`${stat.icon} text-${stat.color}-600 text-xl`}></i>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* 导航标签 */}
+          <div className="bg-white/80 backdrop-blur-lg rounded-2xl shadow-xl border border-white/20 mb-8">
+            <div className="flex overflow-x-auto">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex items-center space-x-2 px-6 py-4 whitespace-nowrap transition-colors ${
+                    activeTab === tab.id
+                      ? 'text-blue-600 border-b-2 border-blue-600 bg-blue-50/50'
+                      : 'text-gray-600 hover:text-blue-600 hover:bg-blue-50/30'
+                  }`}
+                >
+                  <i className={tab.icon}></i>
+                  <span>{tab.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 主内容区域 */}
+          <div className="bg-white/80 backdrop-blur-lg rounded-2xl shadow-xl border border-white/20 p-8">
+            {activeTab === 'overview' && (
+              <div>
+                <h2 className="text-2xl font-bold text-gray-900 mb-6">数据统计</h2>
+                
+                {/* 上半部分：项目统计和任务统计 */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+                  
+                  {/* 项目统计模块 */}
+                  <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-2xl p-6 border border-blue-100/50">
+                    <div className="flex items-center justify-between mb-6">
+                      <div className="flex items-center space-x-3">
+                        <div className="w-12 h-12 bg-gradient-to-r from-blue-500 to-indigo-600 rounded-xl flex items-center justify-center">
+                          <i className="ri-folder-line text-white text-xl"></i>
+                        </div>
+                        <div>
+                          <h3 className="text-lg font-semibold text-gray-900">项目统计</h3>
+                          <p className="text-sm text-gray-600">您的项目创建和使用情况</p>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-3xl font-bold text-blue-600">{projectStats.total_projects}</div>
+                        <div className="text-sm text-gray-600">总项目数</div>
+                      </div>
+                    </div>
+
+                    {/* 项目类型统计 */}
+                    <div className="space-y-3 mb-6">
+                      {Object.entries(projectTypeMap).map(([key, label]) => {
+                        const count = projectStats.type_stats?.[key] || 0;
+                        const percentage = projectStats.total_projects > 0 ? Math.round((count / projectStats.total_projects) * 100) : 0;
+                        const colors = {
+                          'copywriting': 'bg-blue-500',
+                          'tts': 'bg-green-500', 
+                          'digital-human': 'bg-purple-500',
+                          'editing': 'bg-orange-500',
+                          'publishing': 'bg-pink-500'
+                        };
+                        return (
+                          <div key={key} className="flex items-center justify-between">
+                            <div className="flex items-center space-x-3">
+                              <div className={`w-3 h-3 rounded-full ${colors[key as keyof typeof colors]}`}></div>
+                              <span className="text-sm font-medium text-gray-700">{label}</span>
+                            </div>
+                            <div className="flex items-center space-x-3">
+                              <div className="flex-1 w-20 bg-gray-200 rounded-full h-2">
+                                <div className={`h-2 rounded-full ${colors[key as keyof typeof colors]}`} style={{width: `${percentage}%`}}></div>
+                              </div>
+                              <span className="text-sm font-bold text-gray-900 min-w-[2rem] text-right">{count}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* 项目状态概览 */}
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="bg-white/70 rounded-xl p-4 text-center">
+                        <div className="text-2xl font-bold text-green-600">{projectStats.status_stats?.completed || 0}</div>
+                        <div className="text-sm text-gray-600">已完成</div>
+                      </div>
+                      <div className="bg-white/70 rounded-xl p-4 text-center">
+                        <div className="text-2xl font-bold text-blue-600">{projectStats.monthly_projects || 0}</div>
+                        <div className="text-sm text-gray-600">本月新增</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 任务统计模块 */}
+                  <div className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-2xl p-6 border border-green-100/50">
+                    <div className="flex items-center justify-between mb-6">
+                      <div className="flex items-center space-x-3">
+                        <div className="w-12 h-12 bg-gradient-to-r from-green-500 to-emerald-600 rounded-xl flex items-center justify-center">
+                          <i className="ri-upload-cloud-line text-white text-xl"></i>
+                        </div>
+                        <div>
+                          <h3 className="text-lg font-semibold text-gray-900">任务统计</h3>
+                          <p className="text-sm text-gray-600">发布任务执行情况</p>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-3xl font-bold text-green-600">{taskStats.total_tasks}</div>
+                        <div className="text-sm text-gray-600">总任务数</div>
+                      </div>
+                    </div>
+
+                    {/* 平台分布 */}
+                    <div className="space-y-3 mb-6">
+                      {Object.entries(taskStats.platform_stats).map(([platform, count]) => {
+                        const percentage = taskStats.total_tasks > 0 ? Math.round((count / taskStats.total_tasks) * 100) : 0;
+                        const colors = {
+                          '抖音': 'bg-red-500',
+                          '视频号': 'bg-green-500',
+                          '小红书': 'bg-pink-500',
+                          '快手': 'bg-yellow-500'
+                        };
+                        return (
+                          <div key={platform} className="flex items-center justify-between">
+                            <div className="flex items-center space-x-3">
+                              <div className={`w-3 h-3 rounded-full ${colors[platform as keyof typeof colors]}`}></div>
+                              <span className="text-sm font-medium text-gray-700">{platform}</span>
+                            </div>
+                            <div className="flex items-center space-x-3">
+                              <div className="flex-1 w-20 bg-gray-200 rounded-full h-2">
+                                <div className={`h-2 rounded-full ${colors[platform as keyof typeof colors]}`} style={{width: `${percentage}%`}}></div>
+                              </div>
+                              <span className="text-sm font-bold text-gray-900 min-w-[2rem] text-right">{count}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* 成功率和本月数据 */}
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="bg-white/70 rounded-xl p-4 text-center">
+                        <div className="text-2xl font-bold text-emerald-600">{taskStats.success_rate}%</div>
+                        <div className="text-sm text-gray-600">成功率</div>
+                      </div>
+                      <div className="bg-white/70 rounded-xl p-4 text-center">
+                        <div className="text-2xl font-bold text-green-600">{taskStats.monthly_tasks}</div>
+                        <div className="text-sm text-gray-600">本月任务</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 下半部分：数据概览 */}
+                <div className="bg-gradient-to-r from-purple-50 to-pink-50 rounded-2xl p-6 border border-purple-100/50">
+                  <div className="flex items-center space-x-3 mb-6">
+                    <div className="w-12 h-12 bg-gradient-to-r from-purple-500 to-pink-600 rounded-xl flex items-center justify-center">
+                      <i className="ri-bar-chart-line text-white text-xl"></i>
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-semibold text-gray-900">数据概览</h3>
+                      <p className="text-sm text-gray-600">您的使用情况和活跃度</p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+                    <div className="bg-white/70 rounded-xl p-4 text-center">
+                      <i className="ri-time-line text-2xl text-blue-600 mb-2"></i>
+                      <div className="text-xl font-bold text-gray-900">{userActivity.total_usage_time}h</div>
+                      <div className="text-xs text-gray-600">使用时长</div>
+                    </div>
+                    
+                    <div className="bg-white/70 rounded-xl p-4 text-center">
+                      <i className="ri-login-circle-line text-2xl text-green-600 mb-2"></i>
+                      <div className="text-xl font-bold text-gray-900">{userActivity.login_count}</div>
+                      <div className="text-xs text-gray-600">登录次数</div>
+                    </div>
+                    
+                    <div className="bg-white/70 rounded-xl p-4 text-center">
+                      <i className="ri-heart-line text-2xl text-red-600 mb-2"></i>
+                      <div className="text-xl font-bold text-gray-900">{projectStats.favorite_projects}</div>
+                      <div className="text-xs text-gray-600">收藏项目</div>
+                    </div>
+                    
+                    <div className="bg-white/70 rounded-xl p-4 text-center">
+                      <i className="ri-pulse-line text-2xl text-purple-600 mb-2"></i>
+                      <div className="text-xl font-bold text-gray-900">{userActivity.weekly_activity}%</div>
+                      <div className="text-xs text-gray-600">周活跃度</div>
+                    </div>
+                    
+                    <div className="bg-white/70 rounded-xl p-4 text-center">
+                      <i className="ri-database-line text-2xl text-orange-600 mb-2"></i>
+                      <div className="text-xl font-bold text-gray-900">{userActivity.storage_used}GB</div>
+                      <div className="text-xs text-gray-600">存储使用</div>
+                    </div>
+                    
+                    <div className="bg-white/70 rounded-xl p-4 text-center">
+                      <i className="ri-cpu-line text-2xl text-indigo-600 mb-2"></i>
+                      <div className="text-xl font-bold text-gray-900">{userActivity.ai_calls}</div>
+                      <div className="text-xs text-gray-600">AI调用</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'projects' && (
+              <div>
+                <div className="flex items-center justify-between mb-6">
+                  <h2 className="text-2xl font-bold text-gray-900">我的项目</h2>
+                  <div className="flex items-center space-x-4">
+                    {selectedProjects.length > 0 && (
+                      <button
+                        onClick={batchDeleteProjects}
+                        className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
+                      >
+                        删除选中 ({selectedProjects.length})
+                      </button>
+                    )}
+                    <Link href="/tools" className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
+                      创建项目
+                    </Link>
+                  </div>
+                </div>
+
+                {/* 筛选器 */}
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+                  <select
+                    value={projectFilters.type}
+                    onChange={(e) => handleFilterChange({...projectFilters, type: e.target.value})}
+                    className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  >
+                    <option value="">所有类型</option>
+                    {Object.entries(projectTypeMap).map(([key, value]) => (
+                      <option key={key} value={key}>{value}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={projectFilters.status}
+                    onChange={(e) => handleFilterChange({...projectFilters, status: e.target.value})}
+                    className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  >
+                    <option value="">所有状态</option>
+                    {Object.entries(statusMap).map(([key, value]) => (
+                      <option key={key} value={key}>{value}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="搜索项目..."
+                    value={projectFilters.search}
+                    onChange={(e) => handleFilterChange({...projectFilters, search: e.target.value})}
+                    className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  />
+                  <button
+                    onClick={() => handleFilterChange({type: '', status: '', search: '', page: 1, limit: 10})}
+                    className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors"
+                  >
+                    重置筛选
+                  </button>
+                </div>
+
+                {/* 分页控制和统计信息 */}
+                <div className="flex flex-col sm:flex-row justify-between items-center gap-4 mb-6">
+                  <div className="flex items-center space-x-4">
+                    <span className="text-sm text-gray-600">每页显示：</span>
+                    <select
+                      value={itemsPerPage}
+                      onChange={(e) => handleItemsPerPageChange(Number(e.target.value))}
+                      className="px-3 py-1 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    >
+                      <option value={10}>10条</option>
+                      <option value={20}>20条</option>
+                      <option value={50}>50条</option>
+                    </select>
+                  </div>
+                  <div className="text-sm text-gray-600">
+                    {totalProjects > 0 ? `共${totalProjects}条记录，第${startItem}-${endItem}条` : '暂无数据'}
+                  </div>
+                </div>
+
+                {/* 项目列表 */}
+                {loading ? (
+                  <div className="text-center py-12">
+                    <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                    <p className="mt-2 text-gray-600">加载中...</p>
+                  </div>
+                ) : projects.length === 0 ? (
+                  <div className="text-center py-12">
+                    <i className="ri-folder-open-line text-6xl text-gray-400 mb-4"></i>
+                    <h3 className="text-xl font-semibold text-gray-900 mb-2">暂无项目</h3>
+                    <p className="text-gray-600 mb-6">开始创建您的第一个AI项目吧！</p>
+                    <Link href="/tools" className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
+                      创建项目
+                    </Link>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {projects.map((project) => (
+                      <div key={project.id} className="bg-gray-50 rounded-lg overflow-hidden transition-all duration-200">
+                        {/* 项目基本信息行 */}
+                        <div className="flex items-center justify-between p-6 hover:bg-gray-100 transition-colors">
+                          <div className="flex items-center space-x-4 flex-1">
+                            <input
+                              type="checkbox"
+                              checked={selectedProjects.includes(project.id)}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setSelectedProjects([...selectedProjects, project.id]);
+                                } else {
+                                  setSelectedProjects(selectedProjects.filter(id => id !== project.id));
+                                }
+                              }}
+                              className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                            />
+                            <div className="flex-1">
+                              <h4 className="font-semibold text-gray-900">{project.project_name}</h4>
+                              <div className="flex items-center space-x-4 mt-1">
+                                <span className="text-sm text-gray-600">
+                                  {projectTypeMap[project.project_type]}
+                                </span>
+                                <span className={`px-2 py-1 text-xs rounded-full ${
+                                  project.status === 'completed' ? 'bg-green-100 text-green-800' :
+                                  project.status === 'processing' ? 'bg-blue-100 text-blue-800' :
+                                  project.status === 'failed' ? 'bg-red-100 text-red-800' :
+                                  'bg-gray-100 text-gray-800'
+                                }`}>
+                                  {statusMap[project.status]}
+                                </span>
+                                <span className="text-sm text-gray-500">
+                                  {new Date(project.created_at).toLocaleDateString()}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center space-x-2">
+                            <button
+                              onClick={() => toggleProjectDetails(project.id)}
+                              className={`p-2 rounded-lg transition-colors ${
+                                expandedProject === project.id
+                                  ? 'text-blue-600 bg-blue-50'
+                                  : 'text-gray-400 hover:text-blue-600 hover:bg-blue-50'
+                              }`}
+                              title="查看详情"
+                            >
+                              <i className={`ri-eye-line ${expandedProject === project.id ? 'transform rotate-180' : ''}`}></i>
+                            </button>
+                            <button
+                              onClick={() => toggleFavorite(project.id, project.is_favorite)}
+                              className={`p-2 rounded-lg transition-colors ${
+                                project.is_favorite
+                                  ? 'text-red-600 bg-red-50 hover:bg-red-100'
+                                  : 'text-gray-400 hover:text-red-600 hover:bg-red-50'
+                              }`}
+                            >
+                              <i className="ri-heart-line"></i>
+                            </button>
+                            <button
+                              onClick={() => deleteProject(project.id)}
+                              className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                            >
+                              <i className="ri-delete-bin-line"></i>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* 展开的详情区域 */}
+                        {expandedProject === project.id && (
+                          <div className="border-t border-gray-200 bg-white p-6 animate-fadeIn">
+                            {(() => {
+                              // 项目详情展示逻辑（复用现有的详情展示代码）
+                              return (
+                                <div>
+                                  <div className="flex items-center justify-between mb-4">
+                                    <h3 className="text-lg font-semibold text-gray-900">{project.project_name}</h3>
+                                    <button
+                                      onClick={() => setExpandedProject(null)}
+                                      className="p-2 text-gray-400 hover:text-gray-600 rounded-lg transition-colors"
+                                    >
+                                      <i className="ri-close-line"></i>
+                                    </button>
+                                  </div>
+                                  
+                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                                    <div>
+                                      <span className="text-sm text-gray-600">项目类型：</span>
+                                      <span className="font-medium">{projectTypeMap[project.project_type]}</span>
+                                    </div>
+                                    <div>
+                                      <span className="text-sm text-gray-600">状态：</span>
+                                      <span className={`px-2 py-1 text-xs rounded-full ml-2 ${
+                                        project.status === 'completed' ? 'bg-green-100 text-green-800' :
+                                        project.status === 'processing' ? 'bg-blue-100 text-blue-800' :
+                                        project.status === 'failed' ? 'bg-red-100 text-red-800' :
+                                        'bg-gray-100 text-gray-800'
+                                      }`}>
+                                        {statusMap[project.status]}
+                                      </span>
+                                    </div>
+                                    <div>
+                                      <span className="text-sm text-gray-600">创建时间：</span>
+                                      <span className="font-medium">{new Date(project.created_at).toLocaleString()}</span>
+                                    </div>
+                                    <div>
+                                      <span className="text-sm text-gray-600">更新时间：</span>
+                                      <span className="font-medium">{new Date(project.updated_at).toLocaleString()}</span>
+                                    </div>
+                                  </div>
+
+                                  {/* 根据项目类型显示具体详情 */}
+                                  {project.project_type === 'copywriting' && project.result_data && (
+                                    <div className="bg-gradient-to-br from-emerald-50 via-green-50 to-teal-50 rounded-3xl p-8 relative overflow-hidden">
+                                      <div className="absolute -top-20 -right-20 w-40 h-40 bg-gradient-to-br from-green-400/10 to-emerald-600/10 rounded-full blur-2xl"></div>
+                                      
+                                      <h4 className="text-2xl font-bold text-gray-900 mb-8 flex items-center relative z-10">
+                                        <div className="w-10 h-10 bg-gradient-to-r from-green-500 to-emerald-600 rounded-xl mr-3 flex items-center justify-center">
+                                          <i className="ri-article-line text-white text-lg"></i>
+                                        </div>
+                                        智能文案生成详情
+                                      </h4>
+                                      
+                                      {(() => {
+                                        try {
+                                          const resultData = typeof project.result_data === 'string' ? JSON.parse(project.result_data) : project.result_data;
+                                          
+                                          if (!resultData || !resultData.results || !Array.isArray(resultData.results)) {
+                                            return (
+                                              <div className="text-center py-8 relative z-10">
+                                                <i className="ri-file-text-line text-4xl text-gray-400 mb-4"></i>
+                                                <p className="text-gray-600">暂无文案生成结果</p>
+                                              </div>
+                                            );
+                                          }
+
+                                          return (
+                                            <div className="space-y-8 relative z-10">
+                                              {/* 生成配置信息 */}
+                                              <div className="bg-gradient-to-br from-white to-emerald-50/30 rounded-2xl p-6 shadow-lg border border-emerald-100/50 backdrop-blur-sm">
+                                                <h5 className="text-xl font-bold text-gray-900 mb-6 flex items-center">
+                                                  <div className="w-8 h-8 bg-gradient-to-r from-green-500 to-emerald-600 rounded-lg mr-3 flex items-center justify-center">
+                                                    <i className="ri-settings-line text-white text-sm"></i>
+                                                  </div>
+                                                  生成参数配置
+                                                </h5>
+                                                
+                                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                                  {/* 文案数量卡片 */}
+                                                  <div className="bg-white/80 backdrop-blur-sm rounded-xl p-4 border border-white/60 hover:shadow-md transition-all duration-300">
+                                                    <div className="flex items-center space-x-3 mb-3">
+                                                      <div className="w-10 h-10 bg-gradient-to-r from-blue-500 to-indigo-600 rounded-lg flex items-center justify-center">
+                                                        <i className="ri-file-copy-line text-white text-lg"></i>
+                                                      </div>
+                                                      <div>
+                                                        <h6 className="font-semibold text-gray-900">生成数量</h6>
+                                                        <p className="text-xs text-gray-500">文案数量</p>
+                                                      </div>
+                                                    </div>
+                                                    <div className="text-2xl font-bold text-blue-600">
+                                                      {resultData.results.length}篇
+                                                    </div>
+                                                  </div>
+
+                                                  {/* 平均字数卡片 */}
+                                                  <div className="bg-white/80 backdrop-blur-sm rounded-xl p-4 border border-white/60 hover:shadow-md transition-all duration-300">
+                                                    <div className="flex items-center space-x-3 mb-3">
+                                                      <div className="w-10 h-10 bg-gradient-to-r from-purple-500 to-pink-600 rounded-lg flex items-center justify-center">
+                                                        <i className="ri-text text-white text-lg"></i>
+                                                      </div>
+                                                      <div>
+                                                        <h6 className="font-semibold text-gray-900">平均字数</h6>
+                                                        <p className="text-xs text-gray-500">内容长度</p>
+                                                      </div>
+                                                    </div>
+                                                    <div className="text-2xl font-bold text-purple-600">
+                                                      {Math.round(resultData.results.reduce((sum: number, result: any) => sum + (result.content?.length || 0), 0) / resultData.results.length)}字
+                                                    </div>
+                                                  </div>
+
+                                                  {/* 生成时间卡片 */}
+                                                  <div className="bg-white/80 backdrop-blur-sm rounded-xl p-4 border border-white/60 hover:shadow-md transition-all duration-300">
+                                                    <div className="flex items-center space-x-3 mb-3">
+                                                      <div className="w-10 h-10 bg-gradient-to-r from-amber-500 to-orange-600 rounded-lg flex items-center justify-center">
+                                                        <i className="ri-time-line text-white text-lg"></i>
+                                                      </div>
+                                                      <div>
+                                                        <h6 className="font-semibold text-gray-900">生成时间</h6>
+                                                        <p className="text-xs text-gray-500">创建日期</p>
+                                                      </div>
+                                                    </div>
+                                                    <div className="text-xs font-bold text-amber-600">
+                                                      {new Date(project.created_at).toLocaleDateString()}
+                                                    </div>
+                                                  </div>
+                                                </div>
+                                              </div>
+
+                                              {/* 生成结果展示 */}
+                                              <div className="bg-gradient-to-br from-white to-blue-50/30 rounded-2xl p-6 shadow-lg border border-blue-100/50 backdrop-blur-sm">
+                                                <h5 className="text-xl font-bold text-gray-900 mb-6 flex items-center">
+                                                  <div className="w-8 h-8 bg-gradient-to-r from-blue-500 to-indigo-600 rounded-lg mr-3 flex items-center justify-center">
+                                                    <i className="ri-file-text-line text-white text-sm"></i>
+                                                  </div>
+                                                  生成结果预览
+                                                  <span className="ml-3 text-sm font-normal text-gray-500">共{resultData.results.length}个结果</span>
+                                                </h5>
+                                                
+                                                <div className="space-y-4 max-h-96 overflow-y-auto">
+                                                  {resultData.results.map((result: any, index: number) => (
+                                                    <div key={index} className="bg-white/80 backdrop-blur-sm rounded-xl p-4 border border-white/60 hover:shadow-md transition-all duration-300 group">
+                                                      <div className="flex items-start justify-between mb-3">
+                                                        <div className="flex items-center space-x-3">
+                                                          <div className="w-8 h-8 bg-gradient-to-r from-green-400 to-emerald-500 rounded-lg flex items-center justify-center">
+                                                            <span className="text-white text-sm font-bold">{index + 1}</span>
+                                                          </div>
+                                                          <div>
+                                                            <h6 className="font-semibold text-gray-900">文案版本 {index + 1}</h6>
+                                                            <p className="text-xs text-gray-500">{result.content?.length || 0}字</p>
+                                                          </div>
+                                                        </div>
+                                                        
+                                                        <button 
+                                                          onClick={() => navigator.clipboard?.writeText(result.content || '')}
+                                                          className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 px-3 py-1 bg-green-100 hover:bg-green-200 text-green-700 text-xs rounded-full flex items-center space-x-1"
+                                                        >
+                                                          <i className="ri-file-copy-line"></i>
+                                                          <span>复制</span>
+                                                        </button>
+                                                      </div>
+                                                      
+                                                      <div className="bg-gray-50 rounded-lg p-3">
+                                                        <p className="text-sm text-gray-800 leading-relaxed">
+                                                          {result.content?.length > 200 ? 
+                                                            `${result.content.slice(0, 200)}...` : 
+                                                            result.content
+                                                          }
+                                                        </p>
+                                                        
+                                                        {result.content?.length > 200 && (
+                                                          <button className="mt-2 text-xs text-blue-600 hover:text-blue-700 flex items-center space-x-1">
+                                                            <span>展开全文</span>
+                                                            <i className="ri-arrow-down-s-line"></i>
+                                                          </button>
+                                                        )}
+                                                      </div>
+                                                    </div>
+                                                  ))}
+                                                </div>
+                                              </div>
+
+                                              {/* 项目统计信息 */}
+                                              <div className="bg-gradient-to-br from-white to-purple-50/30 rounded-2xl p-6 shadow-lg border border-purple-100/50 backdrop-blur-sm">
+                                                <h5 className="text-xl font-bold text-gray-900 mb-6 flex items-center">
+                                                  <div className="w-8 h-8 bg-gradient-to-r from-purple-500 to-pink-600 rounded-lg mr-3 flex items-center justify-center">
+                                                    <i className="ri-bar-chart-box-line text-white text-sm"></i>
+                                                  </div>
+                                                  项目统计信息
+                                                </h5>
+                                                
+                                                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                                                  <div className="text-center bg-white/60 backdrop-blur-sm rounded-xl p-4 hover:bg-white/80 transition-all duration-300">
+                                                    <div className="w-12 h-12 bg-gradient-to-r from-green-500 to-emerald-600 rounded-xl mx-auto mb-3 flex items-center justify-center">
+                                                      <i className="ri-article-line text-white text-lg"></i>
+                                                    </div>
+                                                    <div className="text-2xl font-bold text-green-600 mb-1">{resultData.results.length}</div>
+                                                    <div className="text-sm text-gray-600">生成文案</div>
+                                                  </div>
+                                                  
+                                                  <div className="text-center bg-white/60 backdrop-blur-sm rounded-xl p-4 hover:bg-white/80 transition-all duration-300">
+                                                    <div className="w-12 h-12 bg-gradient-to-r from-blue-500 to-indigo-600 rounded-xl mx-auto mb-3 flex items-center justify-center">
+                                                      <i className="ri-text text-white text-lg"></i>
+                                                    </div>
+                                                    <div className="text-2xl font-bold text-blue-600 mb-1">
+                                                      {resultData.results.reduce((sum: number, result: any) => sum + (result.content?.length || 0), 0)}
+                                                    </div>
+                                                    <div className="text-sm text-gray-600">总字数</div>
+                                                  </div>
+                                                  
+                                                  <div className="text-center bg-white/60 backdrop-blur-sm rounded-xl p-4 hover:bg-white/80 transition-all duration-300">
+                                                    <div className="w-12 h-12 bg-gradient-to-r from-purple-500 to-pink-600 rounded-xl mx-auto mb-3 flex items-center justify-center">
+                                                      <i className="ri-check-line text-white text-lg"></i>
+                                                    </div>
+                                                    <div className="text-2xl font-bold text-purple-600 mb-1">100%</div>
+                                                    <div className="text-sm text-gray-600">成功率</div>
+                                                  </div>
+                                                  
+                                                  <div className="text-center bg-white/60 backdrop-blur-sm rounded-xl p-4 hover:bg-white/80 transition-all duration-300">
+                                                    <div className="w-12 h-12 bg-gradient-to-r from-amber-500 to-orange-600 rounded-xl mx-auto mb-3 flex items-center justify-center">
+                                                      <i className="ri-time-line text-white text-lg"></i>
+                                                    </div>
+                                                    <div className="text-xs font-bold text-amber-600 mb-1">
+                                                      {new Date(project.created_at).toLocaleDateString()}
+                                                    </div>
+                                                    <div className="text-sm text-gray-600">创建时间</div>
+                                                  </div>
+                                                </div>
+                                              </div>
+                                            </div>
+                                          );
+                                        } catch (error) {
+                                          console.error('解析copywriting项目数据失败:', error);
+                                          return (
+                                            <div className="text-center py-8 relative z-10">
+                                              <i className="ri-error-warning-line text-4xl text-gray-400 mb-4"></i>
+                                              <h6 className="text-lg font-medium text-gray-900 mb-2">数据解析失败</h6>
+                                              <p className="text-gray-600">无法正确解析智能文案项目数据</p>
+                                            </div>
+                                          );
+                                        }
+                                      })()}
+                                    </div>
+                                  )}
+
+                                  {project.project_type === 'tts' && project.result_data && (
+                                    <div className="space-y-6">
+                                      {(() => {
+                                        const resultData = typeof project.result_data === 'string' ? JSON.parse(project.result_data) : project.result_data;
+                                        
+                                        // 项目展开时的基本信息（减少控制台输出）
+                                        if (process.env.NODE_ENV === 'development') {
+                                          console.log('TTS项目已展开:', project.project_name);
+                                        }
+                                        
+                                        // 检查数据结构
+                                        if (!resultData || !resultData.results || !Array.isArray(resultData.results)) {
+                                          return (
+                                            <div className="bg-gray-50 rounded-xl p-6 text-center">
+                                              <i className="ri-file-text-line text-4xl text-gray-400 mb-4"></i>
+                                              <p className="text-gray-600">TTS结果数据格式异常</p>
+                                            </div>
+                                          );
+                                        }
+
+                                        return (
+                                          <div className="space-y-6">
+                                            {/* 统计信息 */}
+                                            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                                              <div className="bg-white rounded-lg p-4 shadow-sm border border-gray-100 text-center">
+                                                <div className="text-2xl font-bold text-blue-600">{resultData.results.length}</div>
+                                                <div className="text-sm text-gray-600">生成音频数</div>
+                                              </div>
+                                              <div className="bg-white rounded-lg p-4 shadow-sm border border-gray-100 text-center">
+                                                <div className="text-2xl font-bold text-green-600">
+                                                  {new Date(resultData.results[0]?.generated_at || resultData.results[0]?.saved_at || Date.now()).toLocaleDateString()}
+                                                </div>
+                                                <div className="text-sm text-gray-600">生成日期</div>
+                                              </div>
+                                              <div className="bg-white rounded-lg p-4 shadow-sm border border-gray-100 text-center">
+                                                <div className="text-2xl font-bold text-purple-600">
+                                                  {resultData.results[0]?.reference_audio_name?.split('.')[0] || '未知'}
+                                                </div>
+                                                <div className="text-sm text-gray-600">参考音色</div>
+                                              </div>
+                                              <div className="bg-white rounded-lg p-4 shadow-sm border border-gray-100 text-center">
+                                                <div className="text-2xl font-bold text-orange-600">
+                                                  {resultData.results[0]?.input_text?.length || 0}
+                                                </div>
+                                                <div className="text-sm text-gray-600">文案字数</div>
+                                              </div>
+                                            </div>
+
+                                            {/* TTS结果列表 */}
+                                            <div className="space-y-4">
+                                              {resultData.results.map((result: any, index: number) => (
+                                                <div key={index} className="bg-gradient-to-r from-purple-50 to-pink-50 rounded-xl p-6">
+                                                  <div className="flex items-center justify-between mb-4">
+                                                    <h5 className="text-lg font-semibold text-gray-900 flex items-center">
+                                                      <i className="ri-music-line text-purple-600 mr-2"></i>
+                                                      TTS生成结果 {index + 1}
+                                                    </h5>
+                                                    <div className="text-sm text-gray-500">
+                                                      生成时间：{new Date(result.generated_at || result.saved_at).toLocaleString()}
+                                                    </div>
+                                                  </div>
+                                                  
+                                                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                                    {/* 文案内容区域 */}
+                                                    <div className="bg-gradient-to-r from-blue-50 to-cyan-50 rounded-lg p-5">
+                                                      <div className="flex items-center justify-between mb-3">
+                                                        <h6 className="font-semibold text-gray-900 flex items-center">
+                                                          <i className="ri-article-line text-blue-600 mr-2"></i>
+                                                          文案内容
+                                                        </h6>
+                                                        <button
+                                                          onClick={() => navigator.clipboard.writeText(result.input_text)}
+                                                          className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-blue-600 bg-blue-100 rounded-lg hover:bg-blue-200 transition-colors"
+                                                        >
+                                                          <i className="ri-file-copy-line mr-1"></i>
+                                                          复制文案
+                                                        </button>
+                                                      </div>
+                                                      <div className="bg-white rounded-lg p-4 shadow-sm">
+                                                        <p className="text-gray-800 leading-relaxed whitespace-pre-wrap">
+                                                          {result.input_text || '无文案内容'}
+                                                        </p>
+                                                      </div>
+                                                    </div>
+
+                                                    {/* 音频播放区域 */}
+                                                    <div className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-lg p-5">
+                                                      <div className="flex items-center justify-between mb-3">
+                                                        <h6 className="font-semibold text-gray-900 flex items-center">
+                                                          <i className="ri-volume-up-line text-green-600 mr-2"></i>
+                                                          音频播放
+                                                        </h6>
+                                                        {result.reference_audio_name && (
+                                                          <span className="text-sm text-gray-600 bg-gray-100 px-2 py-1 rounded">
+                                                            音色：{result.reference_audio_name}
+                                                          </span>
+                                                        )}
+                                                      </div>
+                                                      <div className="bg-white rounded-lg p-4 shadow-sm">
+                                                        {result.audio_url ? (
+                                                          <div className="space-y-3">
+                                                            {/* 音频加载状态显示 */}
+                                                            {(() => {
+                                                              const audioKey = `${project.id}_audio_${index}`;
+                                                              const loadingState = audioLoadingState[audioKey];
+                                                              
+                                                              if (loadingState === 'loading') {
+                                                                return (
+                                                                  <div className="flex items-center text-blue-600 text-sm mb-2">
+                                                                    <i className="ri-loader-line animate-spin mr-1"></i>
+                                                                    正在加载音频...
+                                                                  </div>
+                                                                );
+                                                              }
+                                                              
+                                                              if (loadingState === 'error') {
+                                                                return (
+                                                                  <div className="space-y-2 mb-3">
+                                                                    <div className="bg-red-50 p-3 rounded-lg">
+                                                                      <div className="flex items-center text-red-600 text-sm mb-2">
+                                                                        <i className="ri-error-warning-line mr-1"></i>
+                                                                        音频加载失败
+                                                                      </div>
+                                                                      <div className="text-xs text-gray-600 mb-2">
+                                                                        URL: {result.audio_url}
+                                                                      </div>
+                                                                      <div className="flex space-x-2">
+                                                                        <button 
+                                                                          onClick={() => window.open(result.audio_url, '_blank')}
+                                                                          className="px-2 py-1 bg-blue-100 text-blue-600 rounded text-xs hover:bg-blue-200"
+                                                                        >
+                                                                          直接访问
+                                                                        </button>
+                                                                        <a 
+                                                                          href={result.audio_url} 
+                                                                          download
+                                                                          className="px-2 py-1 bg-green-100 text-green-600 rounded text-xs hover:bg-green-200"
+                                                                        >
+                                                                          下载文件
+                                                                        </a>
+                                                                      </div>
+                                                                    </div>
+                                                                    
+                                                                    <div className="bg-yellow-50 p-3 rounded-lg">
+                                                                      <div className="text-yellow-800 text-sm">
+                                                                        <strong>可能的解决方案：</strong>
+                                                                        <ul className="list-disc list-inside mt-1 text-xs">
+                                                                          <li>检查音频服务器(localhost:8000)是否运行</li>
+                                                                          <li>确认服务器已配置CORS允许跨域访问</li>
+                                                                          <li>验证音频文件是否存在</li>
+                                                                        </ul>
+                                                                      </div>
+                                                                    </div>
+                                                                  </div>
+                                                                );
+                                                              }
+                                                              
+                                                              return null;
+                                                            })()}
+                                                            
+                                                            {/* 增强的音频播放器 */}
+                                                            <audio 
+                                                              controls 
+                                                              className="w-full"
+                                                              style={{
+                                                                height: '40px',
+                                                                borderRadius: '8px'
+                                                              }}
+                                                              onLoadStart={() => {
+                                                                console.log('开始加载音频:', result.audio_url);
+                                                                handleAudioLoad(project.id, index, 'loading');
+                                                              }}
+                                                              onCanPlay={() => {
+                                                                console.log('音频可以播放:', result.audio_url);
+                                                                handleAudioLoad(project.id, index, 'loaded');
+                                                              }}
+                                                              onError={(e) => {
+                                                                console.error('音频加载失败:', e, result.audio_url);
+                                                                handleAudioLoad(project.id, index, 'error');
+                                                              }}
+                                                              onLoadedData={() => {
+                                                                console.log('音频数据已加载:', result.audio_url);
+                                                              }}
+                                                              onLoadedMetadata={() => {
+                                                                console.log('音频元数据已加载:', result.audio_url);
+                                                              }}
+                                                            >
+                                                              <source src={result.audio_url} type="audio/wav" />
+                                                              <source src={result.audio_url} type="audio/mpeg" />
+                                                              <source src={result.audio_url} type="audio/ogg" />
+                                                              您的浏览器不支持音频播放
+                                                            </audio>
+                                                            
+                                                            {/* 音频信息和下载 */}
+                                                            <div className="flex items-center justify-between">
+                                                              <div className="text-sm text-gray-600">
+                                                                <i className="ri-file-music-line mr-1"></i>
+                                                                {result.audio_url.split('/').pop()}
+                                                              </div>
+                                                              <a
+                                                                href={result.audio_url}
+                                                                download
+                                                                className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-green-600 bg-green-100 rounded-lg hover:bg-green-200 transition-colors"
+                                                              >
+                                                                <i className="ri-download-line mr-1"></i>
+                                                                下载音频
+                                                              </a>
+                                                            </div>
+                                                          </div>
+                                                        ) : (
+                                                          <div className="text-center py-4">
+                                                            <i className="ri-file-damage-line text-3xl text-gray-400 mb-2"></i>
+                                                            <p className="text-gray-600">音频文件不可用</p>
+                                                          </div>
+                                                        )}
+                                                      </div>
+                                                    </div>
+                                                  </div>
+                                                </div>
+                                              ))}
+                                            </div>
+                                          </div>
+                                        );
+                                      })()}
+                                    </div>
+                                  )}
+
+                                  {project.project_type === 'editing' && project.result_data && (
+                                    <div className="bg-gradient-to-r from-purple-50 to-blue-50 rounded-xl p-6">
+                                      <h4 className="text-lg font-semibold text-gray-900 mb-6 flex items-center">
+                                        <i className="ri-scissors-line text-purple-600 mr-2"></i>
+                                        智能视频剪辑结果
+                                      </h4>
+                                      {(() => {
+                                        try {
+                                          // 解析result_data，支持双重编码
+                                          let resultData = project.result_data;
+                                          if (typeof project.result_data === 'string') {
+                                            resultData = JSON.parse(project.result_data);
+                                            // 如果解析后还是字符串，再次解析
+                                            if (typeof resultData === 'string') {
+                                              resultData = JSON.parse(resultData);
+                                            }
+                                          }
+                                          
+                                          // 解析project_data，支持双重编码
+                                          let projectData = project.project_data;
+                                          if (typeof project.project_data === 'string') {
+                                            projectData = JSON.parse(project.project_data);
+                                            // 如果解析后还是字符串，再次解析
+                                            if (typeof projectData === 'string') {
+                                              projectData = JSON.parse(projectData);
+                                            }
+                                          }
+                                          
+                                          const videoUrl = resultData?.processedVideoUrl || resultData?.downloadUrl;
+                                          
+                                          return (
+                                            <div className="space-y-6">
+                                              {/* 视频播放器区域 */}
+                                              {videoUrl && (
+                                                <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-100">
+                                                  <h5 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
+                                                    <i className="ri-play-circle-line text-purple-600 mr-2"></i>
+                                                    视频预览
+                                                  </h5>
+                                                  <div className="relative bg-black rounded-lg overflow-hidden">
+                                                    <video 
+                                                      controls 
+                                                      className="w-full h-auto max-h-96 object-contain"
+                                                      style={{ backgroundColor: '#000' }}
+                                                      poster="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iODAwIiBoZWlnaHQ9IjQ1MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjMjEyMTIxIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzk5OTk5OSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPuinhumikeWKoOi9veS4rS4uLjwvdGV4dD48L3N2Zz4="
+                                                      onError={(e) => {
+                                                        console.error('视频加载失败:', videoUrl);
+                                                        e.currentTarget.style.display = 'none';
+                                                        const nextElement = e.currentTarget.nextElementSibling as HTMLElement;
+                                                        if (nextElement) {
+                                                          nextElement.style.display = 'flex';
+                                                        }
+                                                      }}
+                                                      onLoadStart={() => console.log('开始加载视频:', videoUrl)}
+                                                      onCanPlay={() => console.log('视频可播放:', videoUrl)}
+                                                    >
+                                                      <source src={videoUrl} type="video/mp4" />
+                                                      <source src={videoUrl} type="video/webm" />
+                                                      <source src={videoUrl} type="video/ogg" />
+                                                      您的浏览器不支持视频播放
+                                                    </video>
+                                                    
+                                                    {/* 视频加载失败时显示的内容 */}
+                                                    <div className="absolute inset-0 bg-gray-900 flex flex-col items-center justify-center text-white p-6 hidden">
+                                                      <i className="ri-video-off-line text-6xl text-gray-500 mb-4"></i>
+                                                      <h6 className="text-lg font-medium mb-2">视频加载失败</h6>
+                                                      <p className="text-sm text-gray-400 text-center mb-4">
+                                                        无法播放视频，请检查网络连接或视频文件
+                                                      </p>
+                                                      <div className="flex space-x-2">
+                                                        <a
+                                                          href={videoUrl}
+                                                          target="_blank"
+                                                          rel="noopener noreferrer"
+                                                          className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm"
+                                                        >
+                                                          直接访问
+                                                        </a>
+                                                        <a
+                                                          href={videoUrl}
+                                                          download={`${projectData?.videoFileName || 'processed_video'}.mp4`}
+                                                          className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors text-sm"
+                                                        >
+                                                          下载视频
+                                                        </a>
+                                                      </div>
+                                                    </div>
+                                                  </div>
+                                                  
+                                                  {/* 视频信息栏 */}
+                                                  <div className="mt-4 flex items-center justify-between bg-gray-50 rounded-lg p-3">
+                                                    <div className="flex items-center space-x-3">
+                                                      <i className="ri-file-video-line text-gray-600"></i>
+                                                      <span className="text-sm text-gray-700">
+                                                        {projectData?.videoFileName || 'processed_video.mp4'}
+                                                      </span>
+                                                    </div>
+                                                    <div className="flex items-center space-x-2">
+                                                      <a
+                                                        href={videoUrl}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="inline-flex items-center px-3 py-1.5 text-sm text-blue-600 bg-blue-100 rounded-lg hover:bg-blue-200 transition-colors"
+                                                      >
+                                                        <i className="ri-external-link-line mr-1"></i>
+                                                        新窗口播放
+                                                      </a>
+                                                      <a
+                                                        href={videoUrl}
+                                                        download={`${projectData?.videoFileName || 'processed_video'}.mp4`}
+                                                        className="inline-flex items-center px-3 py-1.5 text-sm text-green-600 bg-green-100 rounded-lg hover:bg-green-200 transition-colors"
+                                                      >
+                                                        <i className="ri-download-line mr-1"></i>
+                                                        下载视频
+                                                      </a>
+                                                    </div>
+                                                  </div>
+                                                </div>
+                                              )}
+
+                                              {/* 项目信息概览 */}
+                                              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                                                <div className="bg-white rounded-lg p-4 shadow-sm border border-gray-100 text-center">
+                                                  <div className="text-2xl font-bold text-purple-600">
+                                                    {projectData?.templateName || '未知模板'}
+                                                  </div>
+                                                  <div className="text-sm text-gray-600">使用模板</div>
+                                                </div>
+                                                <div className="bg-white rounded-lg p-4 shadow-sm border border-gray-100 text-center">
+                                                  <div className="text-2xl font-bold text-blue-600">
+                                                    {new Date(resultData?.completedAt || project.updated_at).toLocaleDateString()}
+                                                  </div>
+                                                  <div className="text-sm text-gray-600">完成日期</div>
+                                                </div>
+                                                <div className="bg-white rounded-lg p-4 shadow-sm border border-gray-100 text-center">
+                                                  <div className="text-2xl font-bold text-green-600">
+                                                    {projectData?.videoFileSize ? Math.round(projectData.videoFileSize / 1024 / 1024) + 'MB' : '未知'}
+                                                  </div>
+                                                  <div className="text-sm text-gray-600">原视频大小</div>
+                                                </div>
+                                                <div className="bg-white rounded-lg p-4 shadow-sm border border-gray-100 text-center">
+                                                  <div className="text-2xl font-bold text-orange-600">
+                                                    {resultData?.processingTime ? 
+                                                      Math.round(resultData.processingTime / 1000 / 60) + ' 分钟' : 
+                                                      '未知'
+                                                    }
+                                                  </div>
+                                                  <div className="text-sm text-gray-600">处理耗时</div>
+                                                </div>
+                                              </div>
+
+                                              {/* 详细信息卡片 */}
+                                              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                                
+                                                {/* 原始视频信息 */}
+                                                <div className="bg-white rounded-lg p-5 shadow-sm border border-gray-100">
+                                                  <h5 className="font-semibold text-gray-900 mb-4 flex items-center">
+                                                    <i className="ri-video-upload-line text-blue-600 mr-2"></i>
+                                                    原始视频信息
+                                                  </h5>
+                                                  <div className="space-y-3">
+                                                    <div className="flex justify-between items-center">
+                                                      <span className="text-sm text-gray-600">文件名：</span>
+                                                      <span className="font-medium text-sm">{projectData?.videoFileName || '未知文件'}</span>
+                                                    </div>
+                                                    <div className="flex justify-between items-center">
+                                                      <span className="text-sm text-gray-600">文件类型：</span>
+                                                      <span className="font-medium text-sm">{projectData?.videoFileType || '未知类型'}</span>
+                                                    </div>
+                                                    <div className="flex justify-between items-center">
+                                                      <span className="text-sm text-gray-600">文件大小：</span>
+                                                      <span className="font-medium text-sm">
+                                                        {projectData?.videoFileSize ? 
+                                                          Math.round(projectData.videoFileSize / 1024 / 1024) + ' MB' : 
+                                                          '未知'
+                                                        }
+                                                      </span>
+                                                    </div>
+                                                    <div className="flex justify-between items-center">
+                                                      <span className="text-sm text-gray-600">上传时间：</span>
+                                                      <span className="font-medium text-sm">
+                                                        {projectData?.processedAt ? 
+                                                          new Date(projectData.processedAt).toLocaleString() : 
+                                                          new Date(project.created_at).toLocaleString()
+                                                        }
+                                                      </span>
+                                                    </div>
+                                                  </div>
+                                                </div>
+
+                                                {/* 模板和处理信息 */}
+                                                <div className="bg-white rounded-lg p-5 shadow-sm border border-gray-100">
+                                                  <h5 className="font-semibold text-gray-900 mb-4 flex items-center">
+                                                    <i className="ri-settings-3-line text-purple-600 mr-2"></i>
+                                                    处理配置
+                                                  </h5>
+                                                  <div className="space-y-3">
+                                                    <div className="flex justify-between items-center">
+                                                      <span className="text-sm text-gray-600">模板名称：</span>
+                                                      <span className="font-medium text-sm">{projectData?.templateName || '未知模板'}</span>
+                                                    </div>
+                                                    <div className="flex justify-between items-center">
+                                                      <span className="text-sm text-gray-600">模板编号：</span>
+                                                      <span className="font-medium text-sm">#{projectData?.templateNumber || '未知'}</span>
+                                                    </div>
+                                                    <div className="flex justify-between items-center">
+                                                      <span className="text-sm text-gray-600">背景音乐：</span>
+                                                      <span className="font-medium text-sm">
+                                                        {projectData?.settings?.backgroundMusic ? '已启用' : '未启用'}
+                                                      </span>
+                                                    </div>
+                                                    <div className="flex justify-between items-center">
+                                                      <span className="text-sm text-gray-600">音效：</span>
+                                                      <span className="font-medium text-sm">
+                                                        {projectData?.settings?.soundEffects ? '已启用' : '未启用'}
+                                                      </span>
+                                                    </div>
+                                                  </div>
+                                                </div>
+
+                                                {/* 处理结果信息 */}
+                                                <div className="bg-white rounded-lg p-5 shadow-sm border border-gray-100 lg:col-span-2">
+                                                  <h5 className="font-semibold text-gray-900 mb-4 flex items-center">
+                                                    <i className="ri-check-double-line text-green-600 mr-2"></i>
+                                                    处理结果
+                                                  </h5>
+                                                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                                    <div className="text-center">
+                                                      <div className="text-sm text-gray-600">任务ID</div>
+                                                      <div className="font-medium text-sm font-mono">
+                                                        {resultData?.taskId?.slice(-12) || '未知'}
+                                                      </div>
+                                                    </div>
+                                                    <div className="text-center">
+                                                      <div className="text-sm text-gray-600">处理时长</div>
+                                                      <div className="font-medium text-sm">
+                                                        {resultData?.processingTime ? 
+                                                          Math.round(resultData.processingTime / 1000 / 60) + ' 分钟' : 
+                                                          '未知'
+                                                        }
+                                                      </div>
+                                                    </div>
+                                                    <div className="text-center">
+                                                      <div className="text-sm text-gray-600">完成时间</div>
+                                                      <div className="font-medium text-sm">
+                                                        {resultData?.completedAt ? 
+                                                          new Date(resultData.completedAt).toLocaleString() : 
+                                                          '未知'
+                                                        }
+                                                      </div>
+                                                    </div>
+                                                    <div className="text-center">
+                                                      <div className="text-sm text-gray-600">状态</div>
+                                                      <div className="font-medium text-sm text-green-600">已完成</div>
+                                                    </div>
+                                                  </div>
+                                                </div>
+                                              </div>
+
+                                              {/* 下载操作区域 */}
+                                              {videoUrl && (
+                                                <div className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-lg p-6 border border-green-100">
+                                                  <div className="flex items-center justify-between">
+                                                    <div>
+                                                      <h6 className="font-semibold text-gray-900 mb-1 flex items-center">
+                                                        <i className="ri-download-cloud-line text-green-600 mr-2"></i>
+                                                        视频下载
+                                                      </h6>
+                                                      <p className="text-sm text-gray-600">获取AI处理完成的高质量视频文件</p>
+                                                    </div>
+                                                    <div className="flex flex-col sm:flex-row gap-2">
+                                                      <a
+                                                        href={videoUrl}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-blue-600 bg-blue-100 rounded-lg hover:bg-blue-200 transition-colors"
+                                                      >
+                                                        <i className="ri-eye-line mr-1"></i>
+                                                        在线预览
+                                                      </a>
+                                                      <a
+                                                        href={videoUrl}
+                                                        download={`${projectData?.videoFileName?.replace(/\.[^/.]+$/, '') || 'processed_video'}_processed.mp4`}
+                                                        className="inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-green-600 bg-green-100 rounded-lg hover:bg-green-200 transition-colors"
+                                                      >
+                                                        <i className="ri-download-line mr-1"></i>
+                                                        下载视频
+                                                      </a>
+                                                    </div>
+                                                  </div>
+                                                </div>
+                                              )}
+                                            </div>
+                                          );
+                                        } catch (error) {
+                                          console.error('解析editing项目数据失败:', error);
+                                          return (
+                                            <div className="text-center py-8">
+                                              <i className="ri-error-warning-line text-4xl text-gray-400 mb-4"></i>
+                                              <h6 className="text-lg font-medium text-gray-900 mb-2">数据解析失败</h6>
+                                              <p className="text-gray-600">无法正确解析视频剪辑项目数据</p>
+                                            </div>
+                                          );
+                                        }
+                                      })()}
+                                    </div>
+                                  )}
+
+                                  {project.project_type === 'publishing' && project.project_data && (
+                                    <div className="bg-gradient-to-br from-indigo-50 via-blue-50 to-cyan-50 rounded-3xl p-8 relative overflow-hidden">
+                                      <div className="absolute -top-20 -right-20 w-40 h-40 bg-gradient-to-br from-blue-400/10 to-purple-600/10 rounded-full blur-2xl"></div>
+                                      
+                                      <h4 className="text-2xl font-bold text-gray-900 mb-8 flex items-center relative z-10">
+                                        <div className="w-10 h-10 bg-gradient-to-r from-blue-500 to-purple-600 rounded-xl mr-3 flex items-center justify-center">
+                                          <i className="ri-broadcast-line text-white text-lg"></i>
+                                        </div>
+                                        多平台发布详情
+                                      </h4>
+                                      {(() => {
+                                        try {
+                                          // 解析project_data，支持双重编码
+                                          let projectData = project.project_data;
+                                          if (typeof project.project_data === 'string') {
+                                            projectData = JSON.parse(project.project_data);
+                                            if (typeof projectData === 'string') {
+                                              projectData = JSON.parse(projectData);
+                                            }
+                                          }
+
+                                          // 解析result_data，支持双重编码
+                                          let resultData = null;
+                                          if (project.result_data) {
+                                            resultData = project.result_data;
+                                            if (typeof project.result_data === 'string') {
+                                              resultData = JSON.parse(project.result_data);
+                                              if (typeof resultData === 'string') {
+                                                resultData = JSON.parse(resultData);
+                                              }
+                                            }
+                                          }
+
+                                          const platformNames: { [key: string | number]: string } = {
+                                            1: '抖音',
+                                            2: '视频号', 
+                                            3: '小红书',
+                                            4: '快手'
+                                          };
+
+                                          return (
+                                            <div className="space-y-8">
+                                              {/* 基本信息展示 */}
+                                              <div className="bg-gradient-to-br from-white to-blue-50/30 rounded-2xl p-6 shadow-lg border border-blue-100/50 backdrop-blur-sm relative z-10">
+                                                <h5 className="text-xl font-bold text-gray-900 mb-6 flex items-center">
+                                                  <div className="w-8 h-8 bg-gradient-to-r from-blue-500 to-purple-600 rounded-lg mr-3 flex items-center justify-center">
+                                                    <i className="ri-information-line text-white text-sm"></i>
+                                                  </div>
+                                                  发布配置信息
+                                                </h5>
+                                                
+                                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                                                  {/* 视频信息卡片 */}
+                                                  <div className="bg-white/80 backdrop-blur-sm rounded-xl p-4 border border-white/60 hover:shadow-md transition-all duration-300">
+                                                    <div className="flex items-center space-x-3 mb-3">
+                                                      <div className="w-10 h-10 bg-gradient-to-r from-indigo-500 to-blue-600 rounded-lg flex items-center justify-center">
+                                                        <i className="ri-video-line text-white text-lg"></i>
+                                                      </div>
+                                                      <div>
+                                                        <h6 className="font-semibold text-gray-900">视频内容</h6>
+                                                        <p className="text-xs text-gray-500">基础信息</p>
+                                                      </div>
+                                                    </div>
+                                                    <div className="space-y-2">
+                                                      <div className="flex justify-between">
+                                                        <span className="text-sm text-gray-600">标题</span>
+                                                        <span className="text-sm font-medium max-w-32 truncate" title={projectData?.videoTitle}>
+                                                          {projectData?.videoTitle || "待补充"}
+                                                        </span>
+                                                      </div>
+                                                      <div className="flex justify-between">
+                                                        <span className="text-sm text-gray-600">标签</span>
+                                                        <span className="text-sm font-medium max-w-32 truncate" title={projectData?.videoTags}>
+                                                          {projectData?.videoTags || "无标签"}
+                                                        </span>
+                                                      </div>
+                                                      <div className="flex justify-between">
+                                                        <span className="text-sm text-gray-600">文件</span>
+                                                        <span className="text-sm font-medium max-w-32 truncate" title={projectData?.videoPath}>
+                                                          {projectData?.videoPath ? projectData.videoPath.split('\\').pop() : '未知'}
+                                                        </span>
+                                                      </div>
+                                                    </div>
+                                                  </div>
+
+                                                  {/* 平台信息卡片 */}
+                                                  <div className="bg-white/80 backdrop-blur-sm rounded-xl p-4 border border-white/60 hover:shadow-md transition-all duration-300">
+                                                    <div className="flex items-center space-x-3 mb-3">
+                                                      <div className="w-10 h-10 bg-gradient-to-r from-green-500 to-emerald-600 rounded-lg flex items-center justify-center">
+                                                        <i className="ri-global-line text-white text-lg"></i>
+                                                      </div>
+                                                      <div>
+                                                        <h6 className="font-semibold text-gray-900">发布平台</h6>
+                                                        <p className="text-xs text-gray-500">{projectData?.selectedPlatforms?.length || 0}个平台</p>
+                                                      </div>
+                                                    </div>
+                                                    <div className="flex flex-wrap gap-2">
+                                                      {projectData?.selectedPlatforms?.map((platformId: string | number, index: number) => (
+                                                        <span key={index} className="inline-flex items-center px-2 py-1 bg-gradient-to-r from-blue-100 to-indigo-100 text-blue-800 text-xs rounded-full border border-blue-200">
+                                                          <i className="ri-play-circle-line mr-1"></i>
+                                                          {platformNames[platformId] || `平台${platformId}`}
+                                                        </span>
+                                                      ))}
+                                                    </div>
+                                                  </div>
+
+                                                  {/* 时间信息卡片 */}
+                                                  <div className="bg-white/80 backdrop-blur-sm rounded-xl p-4 border border-white/60 hover:shadow-md transition-all duration-300">
+                                                    <div className="flex items-center space-x-3 mb-3">
+                                                      <div className="w-10 h-10 bg-gradient-to-r from-purple-500 to-pink-600 rounded-lg flex items-center justify-center">
+                                                        <i className="ri-time-line text-white text-lg"></i>
+                                                      </div>
+                                                      <div>
+                                                        <h6 className="font-semibold text-gray-900">发布时间</h6>
+                                                        <p className="text-xs text-gray-500">执行计划</p>
+                                                      </div>
+                                                    </div>
+                                                    <div className="space-y-2">
+                                                      <div className="flex justify-between">
+                                                        <span className="text-sm text-gray-600">类型</span>
+                                                        <span className="text-sm font-medium">
+                                                          {projectData?.publishTime === 'immediate' ? '立即发布' : '定时发布'}
+                                                        </span>
+                                                      </div>
+                                                      {projectData?.customTime && (
+                                                        <div className="flex justify-between">
+                                                          <span className="text-sm text-gray-600">时间</span>
+                                                          <span className="text-sm font-medium">
+                                                            {new Date(projectData.customTime).toLocaleString()}
+                                                          </span>
+                                                        </div>
+                                                      )}
+                                                    </div>
+                                                  </div>
+                                                </div>
+
+                                                {/* 账户信息展示 */}
+                                                {projectData?.selectedAccounts?.length > 0 && (
+                                                  <div className="mt-6 bg-white/60 backdrop-blur-sm rounded-xl p-4 border border-white/60">
+                                                    <h6 className="font-semibold text-gray-900 mb-3 flex items-center">
+                                                      <i className="ri-user-line text-blue-600 mr-2"></i>
+                                                      选择的账户 ({projectData.selectedAccounts.length}个)
+                                                    </h6>
+                                                    <div className="flex flex-wrap gap-2">
+                                                      {projectData.selectedAccounts.map((account: any, index: number) => (
+                                                        <div key={index} className="inline-flex items-center space-x-2 bg-white/80 rounded-lg px-3 py-2 border border-gray-200">
+                                                          <div className="w-6 h-6 bg-gradient-to-r from-blue-400 to-purple-500 rounded-full flex items-center justify-center">
+                                                            <i className="ri-user-3-line text-white text-xs"></i>
+                                                          </div>
+                                                          <span className="text-sm font-medium text-gray-800">{account.username}</span>
+                                                        </div>
+                                                      ))}
+                                                    </div>
+                                                  </div>
+                                                )}
+                                              </div>
+
+                                              {/* 任务结果展示 */}
+                                              {resultData && resultData.tasks && (
+                                                <div className="bg-gradient-to-br from-white to-green-50/30 rounded-2xl p-6 shadow-lg border border-green-100/50 backdrop-blur-sm relative z-10">
+                                                  <h5 className="text-xl font-bold text-gray-900 mb-6 flex items-center">
+                                                    <div className="w-8 h-8 bg-gradient-to-r from-green-500 to-emerald-600 rounded-lg mr-3 flex items-center justify-center">
+                                                      <i className="ri-task-line text-white text-sm"></i>
+                                                    </div>
+                                                    发布进度追踪
+                                                    <span className="ml-3 text-sm font-normal text-gray-500">共{resultData.tasks.length}个任务</span>
+                                                  </h5>
+                                                  
+                                                  <div className="relative">
+                                                    {/* 时间轴连接线 */}
+                                                    <div className="absolute left-6 top-4 bottom-4 w-0.5 bg-gradient-to-b from-blue-200 via-green-200 to-purple-200"></div>
+                                                    
+                                                    <div className="space-y-4">
+                                                      {resultData.tasks.map((task: any, index: number) => {
+                                                        const taskStatus = publishTaskStatuses[task.task_id];
+                                                        const isCompleted = taskStatus?.status === 2;
+                                                        const isFailed = taskStatus?.status === 3;
+                                                        const isLoading = taskStatus?.loading;
+                                                        
+                                                        return (
+                                                          <div key={index} className="relative flex items-start space-x-4">
+                                                            {/* 时间轴节点 */}
+                                                            <div className={`relative z-10 w-12 h-12 rounded-full flex items-center justify-center border-2 transition-all duration-300 ${
+                                                              isCompleted ? 'bg-gradient-to-r from-green-400 to-emerald-500 border-green-300 shadow-lg' :
+                                                              isFailed ? 'bg-gradient-to-r from-red-400 to-pink-500 border-red-300 shadow-lg' :
+                                                              isLoading ? 'bg-gradient-to-r from-blue-400 to-indigo-500 border-blue-300 shadow-lg animate-pulse' :
+                                                              'bg-white border-gray-300 shadow-md'
+                                                            }`}>
+                                                              {isLoading ? (
+                                                                <i className="ri-loader-4-line text-white animate-spin text-lg"></i>
+                                                              ) : isCompleted ? (
+                                                                <i className="ri-check-line text-white text-lg font-bold"></i>
+                                                              ) : isFailed ? (
+                                                                <i className="ri-close-line text-white text-lg font-bold"></i>
+                                                              ) : (
+                                                                <i className="ri-time-line text-gray-400 text-lg"></i>
+                                                              )}
+                                                            </div>
+                                                            
+                                                            {/* 任务信息卡片 */}
+                                                            <div className="flex-1 bg-white/80 backdrop-blur-sm rounded-xl p-4 shadow-md border border-white/60 hover:shadow-lg transition-all duration-300">
+                                                              <div className="flex items-center justify-between mb-3">
+                                                                <div className="flex items-center space-x-3">
+                                                                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                                                                    task.platform_id === 1 ? 'bg-black/10' :
+                                                                    task.platform_id === 2 ? 'bg-green-100' :
+                                                                    task.platform_id === 3 ? 'bg-red-100' :
+                                                                    'bg-orange-100'
+                                                                  }`}>
+                                                                    <i className={`${
+                                                                      task.platform_id === 1 ? 'ri-music-2-line text-black' :
+                                                                      task.platform_id === 2 ? 'ri-vidicon-line text-green-600' :
+                                                                      task.platform_id === 3 ? 'ri-book-open-line text-red-600' :
+                                                                      'ri-flashlight-line text-orange-600'
+                                                                    } text-sm`}></i>
+                                                                  </div>
+                                                                  <div>
+                                                                    <h6 className="font-semibold text-gray-900">
+                                                                      {platformNames[task.platform_id] || `平台${task.platform_id}`}
+                                                                    </h6>
+                                                                    <p className="text-xs text-gray-500">任务ID: #{task.task_id}</p>
+                                                                  </div>
+                                                                </div>
+                                                                
+                                                                <div className="flex items-center space-x-2">
+                                                                  {isLoading ? (
+                                                                    <span className="px-3 py-1 bg-blue-100 text-blue-700 text-xs rounded-full flex items-center font-medium">
+                                                                      <i className="ri-loader-4-line animate-spin mr-1"></i>
+                                                                      处理中
+                                                                    </span>
+                                                                  ) : isCompleted ? (
+                                                                    <span className="px-3 py-1 bg-green-100 text-green-700 text-xs rounded-full flex items-center font-medium">
+                                                                      <i className="ri-check-line mr-1"></i>
+                                                                      已完成
+                                                                    </span>
+                                                                  ) : isFailed ? (
+                                                                    <span className="px-3 py-1 bg-red-100 text-red-700 text-xs rounded-full flex items-center font-medium">
+                                                                      <i className="ri-close-line mr-1"></i>
+                                                                      失败
+                                                                    </span>
+                                                                  ) : (
+                                                                    <span className="px-3 py-1 bg-gray-100 text-gray-600 text-xs rounded-full font-medium">
+                                                                      等待中
+                                                                    </span>
+                                                                  )}
+                                                                </div>
+                                                              </div>
+                                                              
+                                                              {/* 进度条 */}
+                                                              <div className="w-full bg-gray-200 rounded-full h-2 mb-2">
+                                                                <div className={`h-2 rounded-full transition-all duration-500 ${
+                                                                  isCompleted ? 'bg-gradient-to-r from-green-400 to-emerald-500 w-full' :
+                                                                  isFailed ? 'bg-gradient-to-r from-red-400 to-pink-500 w-full' :
+                                                                  isLoading ? 'bg-gradient-to-r from-blue-400 to-indigo-500 w-3/4 animate-pulse' :
+                                                                  'bg-gray-300 w-1/4'
+                                                                }`}></div>
+                                                              </div>
+                                                              
+                                                              {taskStatus?.error && (
+                                                                <div className="mt-2 text-xs text-red-600 bg-red-50 rounded p-2">
+                                                                  {taskStatus.error}
+                                                                </div>
+                                                              )}
+                                                            </div>
+                                                          </div>
+                                                        );
+                                                      })}
+                                                    </div>
+                                                  </div>
+                                                </div>
+                                              )}
+
+                                            </div>
+                                          );
+                                        } catch (error) {
+                                          console.error('解析publishing项目数据失败:', error);
+                                          return (
+                                            <div className="text-center py-8">
+                                              <i className="ri-error-warning-line text-4xl text-gray-400 mb-4"></i>
+                                              <h6 className="text-lg font-medium text-gray-900 mb-2">数据解析失败</h6>
+                                              <p className="text-gray-600">无法正确解析多平台发布项目数据</p>
+                                            </div>
+                                          );
+                                        }
+                                      })()}
+                                    </div>
+                                  )}
+
+                                  {project.project_type === 'digital-human' && project.result_data && (
+                                    <div className="bg-gradient-to-br from-purple-50 via-indigo-50 to-blue-50 rounded-3xl p-8 relative overflow-hidden">
+                                      <div className="absolute -top-20 -right-20 w-40 h-40 bg-gradient-to-br from-purple-400/10 to-blue-600/10 rounded-full blur-2xl"></div>
+                                      
+                                      <h4 className="text-2xl font-bold text-gray-900 mb-8 flex items-center relative z-10">
+                                        <div className="w-10 h-10 bg-gradient-to-r from-purple-500 to-blue-600 rounded-xl mr-3 flex items-center justify-center">
+                                          <i className="ri-user-3-line text-white text-lg"></i>
+                                        </div>
+                                        数字人生成详情
+                                      </h4>
+                                      {(() => {
+                                        try {
+                                          // 分别解析 project_data 和 result_data
+                                          let projectData = project.project_data;
+                                          let resultData = project.result_data;
+                                          
+                                          // 解析 project_data（调用参数）
+                                          if (typeof projectData === 'string') {
+                                            try {
+                                              projectData = JSON.parse(projectData);
+                                              if (typeof projectData === 'string') {
+                                                projectData = JSON.parse(projectData);
+                                              }
+                                            } catch (e) {
+                                              console.warn('解析 project_data 失败:', e);
+                                              projectData = null;
+                                            }
+                                          }
+                                          
+                                          // 解析 result_data（执行结果）
+                                          if (typeof resultData === 'string') {
+                                            try {
+                                              resultData = JSON.parse(resultData);
+                                              if (typeof resultData === 'string') {
+                                                resultData = JSON.parse(resultData);
+                                              }
+                                            } catch (e) {
+                                              console.warn('解析 result_data 失败:', e);
+                                              resultData = null;
+                                            }
+                                          }
+
+                                          // 调试日志
+                                          console.log('数字人项目数据调试:');
+                                          console.log('project_data:', projectData);
+                                          console.log('result_data:', resultData);
+                                          
+                                          // 解析调用参数（优先从 project_data 获取）
+                                          let callParams: DigitalHumanCallParams = {};
+                                          if (projectData) {
+                                            callParams = {
+                                              model_id: projectData.model_id,
+                                              model_name: projectData.model_name,
+                                              audio_path: projectData.audio_path,
+                                              audio_input_mode: projectData.audio_input_mode,
+                                              video_aspect_ratio: projectData.video_aspect_ratio,
+                                              task_creation_time: projectData.task_creation_time
+                                            };
+                                          }
+                                          
+                                          // Fallback: 如果 project_data 中没有数据，尝试从 result_data 获取
+                                          if (!callParams.model_id && !callParams.model_name && resultData) {
+                                            callParams = {
+                                              model_id: resultData.model_id,
+                                              model_name: resultData.model_name,
+                                              audio_path: resultData.audio_path,
+                                              audio_input_mode: resultData.audio_input_mode,
+                                              video_aspect_ratio: resultData.video_aspect_ratio,
+                                              task_creation_time: resultData.task_creation_time
+                                            };
+                                          }
+                                          
+                                          // 解析执行结果（从 result_data 获取）
+                                          let executionResult: DigitalHumanExecutionResult = {};
+                                          if (resultData) {
+                                            // 如果 result_data 中有 final_status，使用它
+                                            if (resultData.final_status) {
+                                              executionResult = resultData.final_status as DigitalHumanExecutionResult;
+                                            } else {
+                                              // 否则直接使用 result_data 作为执行结果
+                                              executionResult = resultData as DigitalHumanExecutionResult;
+                                            }
+                                          }
+                                          
+                                          console.log('解析后的调用参数:', callParams);
+                                          console.log('解析后的执行结果:', executionResult);
+                                          
+                                          // 优先从执行结果获取视频URL
+                                          const videoUrl = executionResult?.video_url || 
+                                                           (resultData as any)?.video_url || 
+                                                           (callParams as any)?.video_url;
+
+                                          return (
+                                            <div className="space-y-8 relative z-10">
+                                              {/* 项目概览统计 */}
+                                              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                                                <div className="bg-white/80 backdrop-blur-sm rounded-xl p-4 border border-white/60 hover:shadow-md transition-all duration-300 text-center">
+                                                  <div className="w-12 h-12 bg-gradient-to-r from-purple-500 to-indigo-600 rounded-xl mx-auto mb-3 flex items-center justify-center">
+                                                    <i className="ri-user-3-line text-white text-lg"></i>
+                                                  </div>
+                                                  <div className="text-lg font-bold text-purple-600">
+                                                    {callParams?.model_name || '未知模型'}
+                                                  </div>
+                                                  <div className="text-xs text-gray-600">数字人模型</div>
+                                                </div>
+
+                                                <div className="bg-white/80 backdrop-blur-sm rounded-xl p-4 border border-white/60 hover:shadow-md transition-all duration-300 text-center">
+                                                  <div className="w-12 h-12 bg-gradient-to-r from-blue-500 to-cyan-600 rounded-xl mx-auto mb-3 flex items-center justify-center">
+                                                    <i className="ri-time-line text-white text-lg"></i>
+                                                  </div>
+                                                  <div className="text-lg font-bold text-blue-600">
+                                                    {executionResult?.elapsed_time ? `${Math.round(executionResult.elapsed_time)}秒` : '未知'}
+                                                  </div>
+                                                  <div className="text-xs text-gray-600">处理耗时</div>
+                                                </div>
+
+                                                <div className="bg-white/80 backdrop-blur-sm rounded-xl p-4 border border-white/60 hover:shadow-md transition-all duration-300 text-center">
+                                                  <div className="w-12 h-12 bg-gradient-to-r from-green-500 to-emerald-600 rounded-xl mx-auto mb-3 flex items-center justify-center">
+                                                    <i className="ri-check-line text-white text-lg"></i>
+                                                  </div>
+                                                  <div className={`text-lg font-bold ${executionResult?.status === 'completed' ? 'text-green-600' : 'text-gray-600'}`}>
+                                                    {executionResult?.status === 'completed' ? '已完成' : executionResult?.status || '未知'}
+                                                  </div>
+                                                  <div className="text-xs text-gray-600">任务状态</div>
+                                                </div>
+
+                                                <div className="bg-white/80 backdrop-blur-sm rounded-xl p-4 border border-white/60 hover:shadow-md transition-all duration-300 text-center">
+                                                  <div className="w-12 h-12 bg-gradient-to-r from-orange-500 to-red-600 rounded-xl mx-auto mb-3 flex items-center justify-center">
+                                                    <i className="ri-progress-line text-white text-lg"></i>
+                                                  </div>
+                                                  <div className="text-lg font-bold text-orange-600">
+                                                    {executionResult?.progress || 100}%
+                                                  </div>
+                                                  <div className="text-xs text-gray-600">完成进度</div>
+                                                </div>
+                                              </div>
+
+                                              {/* 调用参数信息 */}
+                                              <div className="bg-gradient-to-br from-white to-purple-50/30 rounded-2xl p-6 shadow-lg border border-purple-100/50 backdrop-blur-sm">
+                                                <h5 className="text-xl font-bold text-gray-900 mb-6 flex items-center">
+                                                  <div className="w-8 h-8 bg-gradient-to-r from-purple-500 to-indigo-600 rounded-lg mr-3 flex items-center justify-center">
+                                                    <i className="ri-settings-line text-white text-sm"></i>
+                                                  </div>
+                                                  调用参数配置
+                                                </h5>
+                                                
+                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                  <div className="bg-white/80 backdrop-blur-sm rounded-xl p-4 border border-white/60 hover:shadow-md transition-all duration-300">
+                                                    <div className="space-y-3">
+                                                      <div className="flex justify-between">
+                                                        <span className="text-sm text-gray-600">模型ID:</span>
+                                                        <span className="text-sm font-medium">
+                                                          {callParams?.model_id !== undefined && callParams?.model_id !== null ? callParams.model_id : '未设置'}
+                                                        </span>
+                                                      </div>
+                                                      <div className="flex justify-between">
+                                                        <span className="text-sm text-gray-600">模型名称:</span>
+                                                        <span className="text-sm font-medium">
+                                                          {callParams?.model_name || '未设置'}
+                                                        </span>
+                                                      </div>
+                                                      <div className="flex justify-between">
+                                                        <span className="text-sm text-gray-600">输入模式:</span>
+                                                        <span className="text-sm font-medium">
+                                                          {callParams?.audio_input_mode || '未设置'}
+                                                        </span>
+                                                      </div>
+                                                    </div>
+                                                  </div>
+                                                  
+                                                  <div className="bg-white/80 backdrop-blur-sm rounded-xl p-4 border border-white/60 hover:shadow-md transition-all duration-300">
+                                                    <div className="space-y-3">
+                                                      <div className="flex justify-between items-start">
+                                                        <span className="text-sm text-gray-600 flex items-center">
+                                                          <i className="ri-file-music-line mr-1"></i>音频文件:
+                                                        </span>
+                                                        <div className="flex flex-col items-end max-w-52">
+                                                          {callParams?.audio_path ? (
+                                                            <>
+                                                              {/* 文件名显示 */}
+                                                              <div className="flex items-center space-x-2">
+                                                                <span 
+                                                                  className="text-sm font-medium truncate cursor-help"
+                                                                  title={`完整路径: ${callParams.audio_path}`}
+                                                                >
+                                                                  {callParams.audio_path.split(/[\\\/]/).pop() || callParams.audio_path}
+                                                                </span>
+                                                                <button 
+                                                                  onClick={() => {
+                                                                    navigator.clipboard.writeText(callParams.audio_path || '');
+                                                                    // 可以添加复制成功提示
+                                                                  }}
+                                                                  className="text-gray-400 hover:text-gray-600 transition-colors"
+                                                                  title="复制完整路径"
+                                                                >
+                                                                  <i className="ri-file-copy-line text-xs"></i>
+                                                                </button>
+                                                              </div>
+                                                              {/* 文件来源信息 */}
+                                                              <span className="text-xs text-gray-400 truncate w-full text-right">
+                                                                {callParams.audio_path.includes('Downloads') ? 
+                                                                  '来源: 下载文件夹' : 
+                                                                  callParams.audio_path.includes('Desktop') ? 
+                                                                    '来源: 桌面' : 
+                                                                    '来源: 本地文件'}
+                                                              </span>
+                                                            </>
+                                                          ) : (
+                                                            <span className="text-sm font-medium text-gray-500">未设置</span>
+                                                          )}
+                                                        </div>
+                                                      </div>
+                                                      <div className="flex justify-between">
+                                                        <span className="text-sm text-gray-600">视频比例:</span>
+                                                        <span className="text-sm font-medium">
+                                                          {callParams?.video_aspect_ratio !== null && callParams?.video_aspect_ratio !== undefined ? 
+                                                            callParams.video_aspect_ratio : 
+                                                            '未设置'}
+                                                        </span>
+                                                      </div>
+                                                      <div className="flex justify-between">
+                                                        <span className="text-sm text-gray-600">创建时间:</span>
+                                                        <span className="text-sm font-medium">
+                                                          {callParams?.task_creation_time ? 
+                                                            new Date(callParams.task_creation_time).toLocaleString() : 
+                                                            new Date(project.created_at).toLocaleString()
+                                                          }
+                                                        </span>
+                                                      </div>
+                                                    </div>
+                                                  </div>
+                                                </div>
+                                              </div>
+
+                                              {/* 执行结果信息 */}
+                                              <div className="bg-gradient-to-br from-white to-blue-50/30 rounded-2xl p-6 shadow-lg border border-blue-100/50 backdrop-blur-sm">
+                                                <h5 className="text-xl font-bold text-gray-900 mb-6 flex items-center">
+                                                  <div className="w-8 h-8 bg-gradient-to-r from-blue-500 to-cyan-600 rounded-lg mr-3 flex items-center justify-center">
+                                                    <i className="ri-check-line text-white text-sm"></i>
+                                                  </div>
+                                                  执行结果详情
+                                                </h5>
+                                                
+                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                  <div className="bg-white/80 backdrop-blur-sm rounded-xl p-4 border border-white/60 hover:shadow-md transition-all duration-300">
+                                                    <div className="space-y-3">
+                                                      <div className="flex justify-between">
+                                                        <span className="text-sm text-gray-600">任务ID:</span>
+                                                        <span className="text-sm font-medium max-w-32 truncate" title={executionResult?.task_id}>
+                                                          {executionResult?.task_id || (callParams as any)?.task_id || '未知'}
+                                                        </span>
+                                                      </div>
+                                                      <div className="flex justify-between">
+                                                        <span className="text-sm text-gray-600">工作流ID:</span>
+                                                        <span className="text-sm font-medium max-w-32 truncate" title={executionResult?.workflow_id}>
+                                                          {executionResult?.workflow_id || (callParams as any)?.workflow_id || '未知'}
+                                                        </span>
+                                                      </div>
+                                                      <div className="flex justify-between">
+                                                        <span className="text-sm text-gray-600">运行ID:</span>
+                                                        <span className="text-sm font-medium max-w-32 truncate" title={executionResult?.workflow_run_id}>
+                                                          {executionResult?.workflow_run_id || (callParams as any)?.workflow_run_id || '未知'}
+                                                        </span>
+                                                      </div>
+                                                    </div>
+                                                  </div>
+                                                  
+                                                  <div className="bg-white/80 backdrop-blur-sm rounded-xl p-4 border border-white/60 hover:shadow-md transition-all duration-300">
+                                                    <div className="space-y-3">
+                                                      <div className="flex justify-between">
+                                                        <span className="text-sm text-gray-600">处理耗时:</span>
+                                                        <span className="text-sm font-medium">
+                                                          {executionResult?.elapsed_time || (callParams as any)?.elapsed_time ?
+                                                            `${Math.round((executionResult.elapsed_time || (callParams as any).elapsed_time || 0) * 10) / 10}秒` :
+                                                            '未知'
+                                                          }
+                                                        </span>
+                                                      </div>
+                                                      <div className="flex justify-between">
+                                                        <span className="text-sm text-gray-600">开始时间:</span>
+                                                        <span className="text-sm font-medium">
+                                                          {executionResult?.created_at ? 
+                                                            new Date(executionResult.created_at * 1000).toLocaleString() : 
+                                                            '未知'
+                                                          }
+                                                        </span>
+                                                      </div>
+                                                      <div className="flex justify-between">
+                                                        <span className="text-sm text-gray-600">完成时间:</span>
+                                                        <span className="text-sm font-medium">
+                                                          {executionResult?.finished_at ? 
+                                                            new Date(executionResult.finished_at * 1000).toLocaleString() : 
+                                                            ((callParams as any)?.completion_time ? new Date((callParams as any).completion_time).toLocaleString() : '未知')
+                                                          }
+                                                        </span>
+                                                      </div>
+                                                    </div>
+                                                  </div>
+                                                </div>
+                                              </div>
+
+                                              {/* 视频预览区域 */}
+                                              {videoUrl && (
+                                                <div className="bg-gradient-to-br from-white to-indigo-50/30 rounded-2xl p-6 shadow-lg border border-indigo-100/50 backdrop-blur-sm">
+                                                  <h5 className="text-xl font-bold text-gray-900 mb-6 flex items-center">
+                                                    <div className="w-8 h-8 bg-gradient-to-r from-indigo-500 to-purple-600 rounded-lg mr-3 flex items-center justify-center">
+                                                      <i className="ri-video-line text-white text-sm"></i>
+                                                    </div>
+                                                    生成视频预览
+                                                  </h5>
+                                                  
+                                                  <div className={`bg-black rounded-xl overflow-hidden relative group ${
+                                                    portraitVideos[project.id] ? 'max-w-sm mx-auto' : 'w-full'
+                                                  }`}>
+                                                    <video 
+                                                      className={`${
+                                                        portraitVideos[project.id] 
+                                                          ? 'w-full h-96 object-contain' 
+                                                          : 'w-full h-64 object-cover'
+                                                      }`}
+                                                      controls
+                                                      poster=""
+                                                      onLoadedMetadata={handleVideoLoad(project.id, videoUrl)}
+                                                    >
+                                                      <source src={videoUrl} type="video/mp4" />
+                                                      您的浏览器不支持视频播放
+                                                    </video>
+                                                    
+                                                    {/* 视频控制覆盖层 */}
+                                                    <div className="absolute top-4 right-4 flex space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                                      <button
+                                                        onClick={() => {
+                                                          setCurrentVideoUrl(videoUrl);
+                                                          setCurrentVideoProjectId(project.id);
+                                                          setVideoModalOpen(true);
+                                                        }}
+                                                        className="p-2 bg-black/70 hover:bg-black/90 text-white rounded-lg transition-colors"
+                                                        title="全屏播放"
+                                                      >
+                                                        <i className="ri-fullscreen-line"></i>
+                                                      </button>
+                                                      <a
+                                                        href={videoUrl}
+                                                        download
+                                                        className="p-2 bg-black/70 hover:bg-black/90 text-white rounded-lg transition-colors"
+                                                        title="下载视频"
+                                                      >
+                                                        <i className="ri-download-line"></i>
+                                                      </a>
+                                                    </div>
+                                                  </div>
+                                                  
+                                                  <div className="mt-4 flex items-center justify-between">
+                                                    <div className="text-sm text-gray-600">
+                                                      <i className="ri-video-line mr-1"></i>
+                                                      数字人生成视频
+                                                    </div>
+                                                    <div className="flex items-center space-x-3 text-sm text-gray-500">
+                                                      <span>点击播放控件观看</span>
+                                                      <span>•</span>
+                                                      <span>支持全屏播放</span>
+                                                    </div>
+                                                  </div>
+                                                </div>
+                                              )}
+
+                                            </div>
+                                          );
+                                        } catch (error) {
+                                          console.error('解析digital-human项目数据失败:', error);
+                                          return (
+                                            <div className="text-center py-8 relative z-10">
+                                              <i className="ri-error-warning-line text-4xl text-gray-400 mb-4"></i>
+                                              <h6 className="text-lg font-medium text-gray-900 mb-2">数据解析失败</h6>
+                                              <p className="text-gray-600">无法正确解析数字人项目数据</p>
+                                            </div>
+                                          );
+                                        }
+                                      })()}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* 分页导航 */}
+                {totalProjects > 0 && (
+                  <div className="flex flex-col sm:flex-row justify-between items-center gap-4 mt-8">
+                    <div className="text-sm text-gray-600">
+                      第 {currentPage} 页，共 {totalPages} 页
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <button
+                        onClick={() => handlePageChange(currentPage - 1)}
+                        disabled={currentPage === 1}
+                        className="px-3 py-2 text-sm bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        上一页
+                      </button>
+                      
+                      {/* 页码按钮 */}
+                      {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
+                        let pageNum;
+                        if (totalPages <= 5) {
+                          pageNum = i + 1;
+                        } else if (currentPage <= 3) {
+                          pageNum = i + 1;
+                        } else if (currentPage >= totalPages - 2) {
+                          pageNum = totalPages - 4 + i;
+                        } else {
+                          pageNum = currentPage - 2 + i;
+                        }
+                        
+                        return (
+                          <button
+                            key={pageNum}
+                            onClick={() => handlePageChange(pageNum)}
+                            className={`px-3 py-2 text-sm rounded-lg ${
+                              currentPage === pageNum
+                                ? 'bg-blue-600 text-white'
+                                : 'bg-white border border-gray-300 hover:bg-gray-50'
+                            }`}
+                          >
+                            {pageNum}
+                          </button>
+                        );
+                      })}
+                      
+                      <button
+                        onClick={() => handlePageChange(currentPage + 1)}
+                        disabled={currentPage === totalPages}
+                        className="px-3 py-2 text-sm bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        下一页
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'settings' && (
+              <div>
+                <h2 className="text-2xl font-bold text-gray-900 mb-6">账户设置</h2>
+                
+                {userLoading ? (
+                  <div className="flex items-center justify-center py-12">
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                    <span className="ml-2 text-gray-600">加载中...</span>
+                  </div>
+                ) : (
+                  <div className="space-y-8">
+                    {/* 基本信息卡片 */}
+                    <div className="bg-gradient-to-r from-blue-50 to-purple-50 rounded-2xl p-6 shadow-sm border border-blue-200/30">
+                      <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
+                        <i className="ri-user-line text-blue-600 mr-2"></i>
+                        基本信息
+                      </h3>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-2">用户名</label>
+                          <div className="flex items-center space-x-3">
+                            <input
+                              type="text"
+                              value={userInfo.username}
+                              disabled
+                              className="flex-1 px-4 py-3 border border-gray-300 rounded-xl bg-gray-50 text-gray-800 font-medium"
+                            />
+                            <div className="px-3 py-1 bg-blue-100 text-blue-700 text-xs font-medium rounded-full">
+                              {userInfo.role === 'admin' ? '管理员' : '用户'}
+                            </div>
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-2">邮箱地址</label>
+                          <input
+                            type="email"
+                            value={userInfo.email}
+                            disabled
+                            className="w-full px-4 py-3 border border-gray-300 rounded-xl bg-gray-50 text-gray-800"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 联系信息卡片 */}
+                    <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-200">
+                      <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
+                        <i className="ri-phone-line text-green-600 mr-2"></i>
+                        联系信息
+                      </h3>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">手机号码</label>
+                        <div className="flex items-center space-x-3">
+                          <input
+                            type="tel"
+                            value={userInfo.phone}
+                            onChange={(e) => setUserInfo({...userInfo, phone: e.target.value})}
+                            disabled={!isEditing}
+                            placeholder="请输入手机号码"
+                            className="flex-1 px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:bg-gray-50"
+                          />
+                          {userInfo.phone === '未设置' && (
+                            <span className="text-orange-500 text-sm">未设置</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 登录信息卡片 */}
+                    <div className="bg-gradient-to-r from-green-50 to-cyan-50 rounded-2xl p-6 shadow-sm border border-green-200/30">
+                      <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
+                        <i className="ri-time-line text-green-600 mr-2"></i>
+                        登录信息
+                      </h3>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-2">最后登录时间</label>
+                          <div className="px-4 py-3 bg-white rounded-xl border border-gray-200">
+                            <div className="text-gray-800 font-medium">
+                              {userInfo.last_login ? new Date(userInfo.last_login).toLocaleString('zh-CN') : '未知'}
+                            </div>
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-2">注册时间</label>
+                          <div className="px-4 py-3 bg-white rounded-xl border border-gray-200">
+                            <div className="text-gray-800 font-medium">
+                              {userInfo.created_at ? new Date(userInfo.created_at).toLocaleDateString('zh-CN') : '未知'}
+                            </div>
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-2">登录次数</label>
+                          <div className="px-4 py-3 bg-white rounded-xl border border-gray-200">
+                            <div className="text-gray-800 font-medium flex items-center">
+                              <i className="ri-login-circle-line text-green-600 mr-1"></i>
+                              {userInfo.login_count} 次
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 操作按钮 */}
+                    <div className="flex items-center space-x-4">
+                      {!isEditing ? (
+                        <button
+                          onClick={() => setIsEditing(true)}
+                          className="px-6 py-3 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-xl hover:shadow-lg transition-all font-medium flex items-center space-x-2"
+                        >
+                          <i className="ri-edit-line"></i>
+                          <span>编辑信息</span>
+                        </button>
+                      ) : (
+                        <div className="flex space-x-4">
+                          <button
+                            onClick={handleSave}
+                            className="px-6 py-3 bg-gradient-to-r from-green-600 to-blue-600 text-white rounded-xl hover:shadow-lg transition-all font-medium flex items-center space-x-2"
+                          >
+                            <i className="ri-save-line"></i>
+                            <span>保存更改</span>
+                          </button>
+                          <button
+                            onClick={() => setIsEditing(false)}
+                            className="px-6 py-3 bg-gray-300 text-gray-700 rounded-xl hover:bg-gray-400 transition-colors font-medium flex items-center space-x-2"
+                          >
+                            <i className="ri-close-line"></i>
+                            <span>取消</span>
+                          </button>
+                        </div>
+                      )}
+                      <button
+                        onClick={fetchUserInfo}
+                        className="px-6 py-3 bg-gray-100 text-gray-700 rounded-xl hover:bg-gray-200 transition-colors font-medium flex items-center space-x-2"
+                      >
+                        <i className="ri-refresh-line"></i>
+                        <span>刷新数据</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'billing' && (
+              <div>
+                <h2 className="text-2xl font-bold text-gray-900 mb-6">账单管理</h2>
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-6 mb-6">
+                  <h3 className="text-lg font-semibold text-blue-900 mb-2">当前套餐</h3>
+                  <p className="text-blue-700">免费版 - 每月100次AI生成额度</p>
+                  <Link href="/pricing" className="inline-block mt-4 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
+                    升级套餐
+                  </Link>
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold text-gray-900 mb-4">使用记录</h3>
+                  <div className="space-y-4">
+                    <div className="flex justify-between items-center p-4 bg-gray-50 rounded-lg">
+                      <div>
+                        <p className="font-medium text-gray-900">智能文案生成</p>
+                        <p className="text-sm text-gray-600">2024-01-15 14:30</p>
+                      </div>
+                      <span className="text-green-600 font-medium">-1 额度</span>
+                    </div>
+                    <div className="flex justify-between items-center p-4 bg-gray-50 rounded-lg">
+                      <div>
+                        <p className="font-medium text-gray-900">TTS语音合成</p>
+                        <p className="text-sm text-gray-600">2024-01-15 10:20</p>
+                      </div>
+                      <span className="text-green-600 font-medium">-2 额度</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'security' && (
+              <div>
+                <h2 className="text-2xl font-bold text-gray-900 mb-6">安全设置</h2>
+                <div className="space-y-6">
+                  <div className="bg-white border border-gray-200 rounded-lg p-6">
+                    <h3 className="text-lg font-semibold text-gray-900 mb-4">修改密码</h3>
+                    
+                    {passwordErrors.general && (
+                      <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg">
+                        <p className="text-red-600 text-sm">{passwordErrors.general}</p>
+                      </div>
+                    )}
+                    
+                    <div className="space-y-4">
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">当前密码</label>
+                        <input
+                          type="password"
+                          value={passwordData.currentPassword}
+                          onChange={(e) => {
+                            setPasswordData({...passwordData, currentPassword: e.target.value});
+                            // 清除成功提示
+                            if (passwordSuccess.show) {
+                              setPasswordSuccess({ show: false, message: '' });
+                            }
+                          }}
+                          className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent ${
+                            passwordErrors.currentPassword ? 'border-red-300' : 'border-gray-300'
+                          }`}
+                          placeholder="请输入当前密码"
+                        />
+                        {passwordErrors.currentPassword && (
+                          <p className="mt-1 text-sm text-red-600">{passwordErrors.currentPassword}</p>
+                        )}
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">新密码</label>
+                        <input
+                          type="password"
+                          value={passwordData.newPassword}
+                          onChange={(e) => {
+                            setPasswordData({...passwordData, newPassword: e.target.value});
+                            // 清除成功提示
+                            if (passwordSuccess.show) {
+                              setPasswordSuccess({ show: false, message: '' });
+                            }
+                          }}
+                          className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent ${
+                            passwordErrors.newPassword ? 'border-red-300' : 'border-gray-300'
+                          }`}
+                          placeholder="请输入新密码(至少6位)"
+                        />
+                        {passwordErrors.newPassword && (
+                          <p className="mt-1 text-sm text-red-600">{passwordErrors.newPassword}</p>
+                        )}
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">确认新密码</label>
+                        <input
+                          type="password"
+                          value={passwordData.confirmPassword}
+                          onChange={(e) => {
+                            setPasswordData({...passwordData, confirmPassword: e.target.value});
+                            // 清除成功提示
+                            if (passwordSuccess.show) {
+                              setPasswordSuccess({ show: false, message: '' });
+                            }
+                          }}
+                          className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent ${
+                            passwordErrors.confirmPassword ? 'border-red-300' : 'border-gray-300'
+                          }`}
+                          placeholder="请再次输入新密码"
+                        />
+                        {passwordErrors.confirmPassword && (
+                          <p className="mt-1 text-sm text-red-600">{passwordErrors.confirmPassword}</p>
+                        )}
+                      </div>
+                      <button 
+                        onClick={handlePasswordChange}
+                        disabled={passwordLoading}
+                        className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2"
+                      >
+                        {passwordLoading && (
+                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+                        )}
+                        <span>{passwordLoading ? '更新中...' : '更新密码'}</span>
+                      </button>
+                      
+                      {/* 密码修改成功提示 */}
+                      {passwordSuccess.show && (
+                        <div className="mt-4 p-4 bg-gradient-to-r from-green-50 to-emerald-50 border border-green-200 rounded-xl transition-all duration-300 ease-in-out animate-fadeIn opacity-100">
+                          <div className="flex items-center space-x-3">
+                            <div className="flex-shrink-0">
+                              <div className="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center">
+                                <i className="ri-check-line text-green-600 text-lg"></i>
+                              </div>
+                            </div>
+                            <div className="flex-1">
+                              <p className="text-green-800 font-medium text-sm">
+                                {passwordSuccess.message}
+                              </p>
+                            </div>
+                            <button
+                              onClick={() => setPasswordSuccess({ show: false, message: '' })}
+                              className="flex-shrink-0 text-green-400 hover:text-green-600 transition-colors p-1 rounded-full hover:bg-green-100"
+                              title="关闭提示"
+                            >
+                              <i className="ri-close-line"></i>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  
+                  <div className="bg-white border border-gray-200 rounded-lg p-6">
+                    <h3 className="text-lg font-semibold text-gray-900 mb-4">两步验证</h3>
+                    <p className="text-gray-600 mb-4">为您的账户添加额外的安全保护</p>
+                    <button className="px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors">
+                      启用两步验证
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'accounts' && (
+              <PlatformAccountsTab />
+            )}
+
+            {/* 服务配置 - 仅管理员可见 */}
+            {userInfo.role === 'admin' && activeTab === 'services' && (
+              <ServiceConfigTab />
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 视频预览模态窗口 */}
+      {videoModalOpen && currentVideoUrl && (
+        <div 
+          className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+          onClick={() => {
+            setVideoModalOpen(false);
+            setCurrentVideoUrl(null);
+            setCurrentVideoProjectId(null);
+          }}
+        >
+          <div 
+            className={`relative bg-black rounded-2xl overflow-hidden ${
+              currentVideoProjectId && portraitVideos[currentVideoProjectId] 
+                ? 'max-w-sm max-h-[90vh]' 
+                : 'max-w-4xl max-h-[90vh] w-full'
+            }`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* 关闭按钮 */}
+            <button
+              onClick={() => {
+                setVideoModalOpen(false);
+                setCurrentVideoUrl(null);
+                setCurrentVideoProjectId(null);
+              }}
+              className="absolute top-4 right-4 z-10 p-2 bg-black/70 hover:bg-black/90 text-white rounded-lg transition-colors"
+              title="关闭"
+            >
+              <i className="ri-close-line text-lg"></i>
+            </button>
+            
+            {/* 视频播放器 */}
+            <video 
+              className="w-full h-auto max-h-[85vh] object-contain"
+              controls
+              autoPlay
+              poster=""
+            >
+              <source src={currentVideoUrl} type="video/mp4" />
+              您的浏览器不支持视频播放
+            </video>
+            
+            {/* 控制栏 */}
+            <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between">
+              <div className="text-white text-sm">
+                <i className="ri-video-line mr-2"></i>
+                数字人生成视频
+              </div>
+              <div className="flex space-x-2">
+                <a
+                  href={currentVideoUrl}
+                  download
+                  className="p-2 bg-black/70 hover:bg-black/90 text-white rounded-lg transition-colors"
+                  title="下载视频"
+                >
+                  <i className="ri-download-line"></i>
+                </a>
+              </div>
+            </div>
+          </div>
+          
+          {/* 使用说明 */}
+          <div className="absolute bottom-8 left-1/2 transform -translate-x-1/2 text-white/70 text-sm text-center">
+            <p>按 ESC 键或点击遮罩层关闭</p>
+          </div>
+        </div>
+      )}
+      
+      <Footer />
+      </div>
+  );
+}

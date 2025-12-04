@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI VideoFlow Studio - 服务启动中</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+
+        /* 视频背景 */
+        .video-background {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            z-index: 0;
+        }
+
+        /* 半透明遮罩层 */
+        .overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.4);
+            z-index: 10;
+        }
+
+        /* 内容层 */
+        .content {
+            position: relative;
+            z-index: 20;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 标题部分 */
+        .header {
+            text-align: center;
+            padding-top: 3rem;
+            padding-bottom: 2rem;
+        }
+
+        .header .title-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 2rem;
+        }
+
+        .header .brand {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 1rem;
+        }
+
+        .header .brand h1 {
+            font-size: 3rem;
+            font-weight: 800;
+            background: linear-gradient(to right, #ffffff, #e0e0e0);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            text-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+        }
+
+        .header .commercial-tag {
+            margin-left: 1.5rem;
+            background: #06b6d4;
+            color: white;
+            font-size: 1.5rem;
+            font-weight: 700;
+            padding: 0.375rem 0.75rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        .header .subtitle {
+            font-size: 3rem;
+            font-weight: 800;
+            color: white;
+            text-align: center;
+            background: linear-gradient(to right, #ffffff, #f0f0f0);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            text-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+        }
+
+        /* 分隔线 */
+        .divider {
+            position: relative;
+            margin: 0 auto;
+            max-width: 800px;
+        }
+
+        .divider::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: linear-gradient(to bottom, transparent, rgba(229, 231, 235, 0.5), transparent);
+            height: 2rem;
+            filter: blur(8px);
+            opacity: 0.5;
+        }
+
+        .divider .line {
+            border-bottom: 2px solid #d1d5db;
+            position: relative;
+            z-index: 1;
+        }
+
+        /* 服务加载框部分 */
+        .loading-section {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0 1rem;
+        }
+
+        .loading-container {
+            max-width: 28rem;
+            width: 100%;
+        }
+
+        .loading-panel {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(12px);
+            border-radius: 1rem;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            padding: 2rem;
+        }
+
+        /* 加载头部 */
+        .loading-header {
+            text-align: center;
+            margin-bottom: 2rem;
+        }
+
+        .loading-icon {
+            width: 4rem;
+            height: 4rem;
+            background: linear-gradient(135deg, #06b6d4, #0891b2);
+            border-radius: 1rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 1rem;
+            box-shadow: 0 10px 15px -3px rgba(6, 182, 212, 0.3);
+        }
+
+        .loading-icon i {
+            color: white;
+            font-size: 2rem;
+        }
+
+        .loading-title {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: #111827;
+            margin-bottom: 0.5rem;
+        }
+
+        .loading-subtitle {
+            color: #6b7280;
+            font-size: 0.875rem;
+        }
+
+        /* 服务列表 */
+        .services-container {
+            background: rgba(249, 250, 251, 0.8);
+            border-radius: 0.75rem;
+            padding: 1.5rem 1rem;
+            margin-bottom: 1.5rem;
+            border: 1px solid rgba(209, 213, 219, 0.3);
+        }
+
+        .service-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0.75rem 0;
+            border-bottom: 1px solid rgba(209, 213, 219, 0.2);
+        }
+
+        .service-item:last-child {
+            border-bottom: none;
+        }
+
+        .service-name {
+            font-size: 0.875rem;
+            font-weight: 500;
+            color: #374151;
+            display: flex;
+            align-items: center;
+            gap: 0.625rem;
+        }
+
+        .service-icon {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #6b7280;
+            display: inline-block;
+        }
+
+        .service-status {
+            font-size: 0.75rem;
+            display: flex;
+            align-items: center;
+            gap: 0.375rem;
+        }
+
+        .status-icon {
+            width: 1rem;
+            height: 1rem;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.625rem;
+            font-weight: bold;
+            color: white;
+        }
+
+        .status-loading {
+            background: #3b82f6;
+            border: 2px solid #60a5fa;
+            position: relative;
+        }
+
+        .status-loading::after {
+            content: '...';
+            animation: loading 1.5s infinite;
+        }
+
+        .status-success {
+            background: #10b981;
+        }
+
+        .status-error {
+            background: #ef4444;
+        }
+
+        @keyframes loading {
+            0%, 20% { content: '.'; }
+            40% { content: '..'; }
+            60%, 100% { content: '...'; }
+        }
+
+        /* 进度条 */
+        .progress-container {
+            background: rgba(249, 250, 251, 0.8);
+            border-radius: 0.5rem;
+            padding: 0.75rem;
+            margin-bottom: 1rem;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 4px;
+            background: rgba(209, 213, 219, 0.3);
+            border-radius: 2px;
+            overflow: hidden;
+            margin-bottom: 0.5rem;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #3b82f6, #10b981);
+            border-radius: 2px;
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+
+        .progress-text {
+            font-size: 0.75rem;
+            text-align: center;
+            color: #6b7280;
+        }
+
+        /* 完成状态 */
+        .loading-complete {
+            text-align: center;
+            padding: 1rem;
+            background: rgba(16, 185, 129, 0.1);
+            border: 2px solid rgba(16, 185, 129, 0.3);
+            border-radius: 0.5rem;
+        }
+
+        .loading-complete h3 {
+            color: #059669;
+            margin-bottom: 0.5rem;
+            font-size: 1rem;
+            font-weight: 600;
+        }
+
+        .loading-complete p {
+            color: #6b7280;
+            font-size: 0.75rem;
+        }
+
+        /* 旋转动画 */
+        .spinner {
+            width: 2.5rem;
+            height: 2.5rem;
+            border: 3px solid rgba(6, 182, 212, 0.2);
+            border-top: 3px solid #06b6d4;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 1rem;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .visible {
+            display: block;
+        }
+
+        /* 响应式设计 */
+        @media (max-width: 768px) {
+            .header .brand h1,
+            .header .subtitle {
+                font-size: 2rem;
+            }
+            
+            .header .commercial-tag {
+                font-size: 1.125rem;
+                margin-left: 1rem;
+            }
+            
+            .loading-panel {
+                margin: 0 1rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- 视频背景 -->
+    <video class="video-background" autoplay loop muted playsinline>
+        <source src="/ai智能员工网页背景视频.mp4" type="video/mp4">
+        您的浏览器不支持视频标签。
+    </video>
+
+    <!-- 半透明遮罩层 -->
+    <div class="overlay"></div>
+
+    <!-- 内容层 -->
+    <div class="content">
+        <!-- 标题部分 -->
+        <div class="header">
+            <div class="title-container">
+                <div class="brand">
+                    <h1>聚梦科技AI</h1>
+                    <div class="commercial-tag">商业版</div>
+                </div>
+                <p class="subtitle">爆款口播视频自动生成智能体</p>
+            </div>
+            
+            <!-- 分隔线 -->
+            <div class="divider">
+                <div class="line"></div>
+            </div>
+        </div>
+        
+        <!-- 服务加载框部分 -->
+        <div class="loading-section">
+            <div class="loading-container">
+                <div class="loading-panel">
+                    <!-- 加载头部 -->
+                    <div class="loading-header">
+                        <div class="spinner" id="spinner"></div>
+                        <div class="loading-icon" id="loadingIcon" style="display: none;">
+                            <i class="ri-refresh-line"></i>
+                        </div>
+                        <h1 class="loading-title" id="loadingTitle">系统启动中</h1>
+                        <p class="loading-subtitle">正在启动后端服务...</p>
+                    </div>
+
+                    <!-- 服务列表 -->
+                    <div class="services-container">
+                        <div class="service-item">
+                            <span class="service-name">
+                                <span class="service-icon" id="api-icon"></span>
+                                API 服务
+                            </span>
+                            <span class="service-status">
+                                <span class="status-icon status-loading" id="api-status"></span>
+                                <span id="api-text">启动中</span>
+                            </span>
+                        </div>
+
+                        <div class="service-item">
+                            <span class="service-name">
+                                <span class="service-icon" id="tts-icon"></span>
+                                TTS 服务
+                            </span>
+                            <span class="service-status">
+                                <span class="status-icon status-loading" id="tts-status"></span>
+                                <span id="tts-text">启动中</span>
+                            </span>
+                        </div>
+
+                        <div class="service-item">
+                            <span class="service-name">
+                                <span class="service-icon" id="capcut-icon"></span>
+                                CapCut 服务
+                            </span>
+                            <span class="service-status">
+                                <span class="status-icon status-loading" id="capcut-status"></span>
+                                <span id="capcut-text">启动中</span>
+                            </span>
+                        </div>
+
+                        <div class="service-item">
+                            <span class="service-name">
+                                <span class="service-icon" id="matrix-icon"></span>
+                                Matrix 服务
+                            </span>
+                            <span class="service-status">
+                                <span class="status-icon status-loading" id="matrix-status"></span>
+                                <span id="matrix-text">启动中</span>
+                            </span>
+                        </div>
+
+                        <div class="service-item">
+                            <span class="service-name">
+                                <span class="service-icon" id="digitalHuman-icon"></span>
+                                数字人服务
+                            </span>
+                            <span class="service-status">
+                                <span class="status-icon status-loading" id="digitalHuman-status"></span>
+                                <span id="digitalHuman-text">启动中</span>
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- 进度条 -->
+                    <div class="progress-container">
+                        <div class="progress-bar">
+                            <div class="progress-fill" id="progressFill"></div>
+                        </div>
+                        <div class="progress-text" id="progressText">0/5 服务已启动</div>
+                    </div>
+
+                    <!-- 完成状态 -->
+                    <div class="loading-complete hidden" id="loadingComplete">
+                        <h3>✅ 所有服务启动完成！</h3>
+                        <p>准备进入登录页面...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 检测是否在 Electron 环境中
+        const isElectron = typeof window !== 'undefined' && window.process && window.process.type;
+        const ipcRenderer = isElectron ? require('electron').ipcRenderer : null;
+        
+        const services = ['api', 'tts', 'capcut', 'matrix', 'digitalHuman'];
+        let serviceStatus = {
+            api: { started: false, healthy: false },
+            tts: { started: false, healthy: false },
+            capcut: { started: false, healthy: false },
+            matrix: { started: false, healthy: false },
+            digitalHuman: { started: false, healthy: false }
+        };
+
+        // 服务端点配置
+        const serviceEndpoints = {
+            api: 'http://127.0.0.1:5000',
+            tts: 'http://127.0.0.1:8000',
+            capcut: 'http://127.0.0.1:9001',
+            matrix: 'http://127.0.0.1:8888',
+            digitalHuman: 'http://14.103.170.18:15009'
+        };
+
+        function updateServiceStatus(service, status, text) {
+            const statusIcon = document.getElementById(`${service}-status`);
+            const statusText = document.getElementById(`${service}-text`);
+            const serviceIcon = document.getElementById(`${service}-icon`);
+            
+            // 移除所有状态类
+            statusIcon.className = 'status-icon';
+            
+            if (status === 'loading') {
+                statusIcon.classList.add('status-loading');
+                serviceIcon.style.background = '#6b7280';
+            } else if (status === 'success') {
+                statusIcon.className = 'status-icon status-success';
+                statusIcon.textContent = '✓';
+                serviceIcon.style.background = '#10b981';
+            } else if (status === 'error') {
+                statusIcon.className = 'status-icon status-error';
+                statusIcon.textContent = '✗';
+                serviceIcon.style.background = '#ef4444';
+            }
+            
+            statusText.textContent = text;
+        }
+
+        function updateProgress() {
+            const totalServices = services.length;
+            const completedServices = services.filter(service => 
+                serviceStatus[service].started && serviceStatus[service].healthy
+            ).length;
+            
+            const progressPercentage = (completedServices / totalServices) * 100;
+            
+            document.getElementById('progressFill').style.width = `${progressPercentage}%`;
+            document.getElementById('progressText').textContent = `${completedServices}/${totalServices} 服务已启动`;
+            
+            if (completedServices === totalServices) {
+                showLoadingComplete();
+            }
+        }
+
+        function showLoadingComplete() {
+            document.getElementById('loadingTitle').textContent = '服务启动完成！';
+            document.getElementById('spinner').style.display = 'none';
+            document.getElementById('loadingComplete').classList.remove('hidden');
+            document.getElementById('loadingComplete').classList.add('visible');
+            
+            // 3秒后跳转到登录页面
+            setTimeout(() => {
+                if (isElectron) {
+                    // Electron 环境：通知主进程跳转到登录页面
+                    ipcRenderer.send('loading-complete');
+                }
+                // 直接跳转到登录页面
+                window.location.href = '/login';
+            }, 3000);
+        }
+
+        // 浏览器环境中的服务检查函数
+        async function checkServiceHealth(serviceName) {
+            const endpoint = serviceEndpoints[serviceName];
+            if (!endpoint) return false;
+
+            // 特殊处理不同服务的健康检查路径
+            let healthPath = '/health';
+            if (serviceName === 'matrix' || serviceName === 'digitalHuman') {
+                healthPath = '/api/health';
+            }
+
+            try {
+                const response = await fetch(`${endpoint}${healthPath}`, {
+                    method: 'GET',
+                    timeout: 3000
+                });
+                
+                if (response.ok) {
+                    return true;
+                } else {
+                    return false;
+                }
+            } catch (error) {
+                // 不输出错误日志，静默处理连接失败
+                return false;
+            }
+        }
+
+        // 显示服务未启动的提示弹窗
+        function showServiceUnavailableAlert(failedServices) {
+            // 创建弹窗元素
+            const modal = document.createElement('div');
+            modal.style.cssText = `
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                background: rgba(0, 0, 0, 0.5);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                z-index: 1000;
+            `;
+            
+            modal.innerHTML = `
+                <div style="background: white; border-radius: 12px; padding: 24px; max-width: 400px; margin: 20px; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);">
+                    <div style="text-align: center;">
+                        <div style="width: 48px; height: 48px; background: #fbbf24; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
+                            <span style="font-size: 24px;">⚠️</span>
+                        </div>
+                        <h3 style="font-size: 18px; font-weight: 600; color: #111827; margin-bottom: 8px;">部分服务未启动</h3>
+                        <p style="color: #6b7280; margin-bottom: 16px;">
+                            以下服务未成功启动，使用时可能会遇到问题：
+                        </p>
+                        <ul style="text-align: left; color: #374151; margin-bottom: 16px; padding-left: 20px;">
+                            ${failedServices.map(service => `<li>${getServiceDisplayName(service)}</li>`).join('')}
+                        </ul>
+                        <p style="color: #dc2626; font-size: 14px; margin-bottom: 16px;">
+                            请联系客服检查服务是否正常启动
+                        </p>
+                        <button id="proceedBtn" style="background: #3b82f6; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer;">
+                            继续登录
+                        </button>
+                    </div>
+                </div>
+            `;
+            
+            document.body.appendChild(modal);
+            
+            // 3秒后自动跳转
+            let countdown = 3;
+            const btn = modal.querySelector('#proceedBtn');
+            btn.textContent = `继续登录 (${countdown})`;
+            
+            const countdownInterval = setInterval(() => {
+                countdown--;
+                btn.textContent = `继续登录 (${countdown})`;
+                if (countdown <= 0) {
+                    clearInterval(countdownInterval);
+                    document.body.removeChild(modal);
+                    window.location.href = '/login';
+                }
+            }, 1000);
+            
+            // 点击按钮立即跳转
+            btn.addEventListener('click', () => {
+                clearInterval(countdownInterval);
+                document.body.removeChild(modal);
+                window.location.href = '/login';
+            });
+        }
+
+        // 获取服务显示名称
+        function getServiceDisplayName(service) {
+            const names = {
+                'api': 'API服务（核心）',
+                'tts': 'TTS语音服务',
+                'capcut': '剪映服务',
+                'matrix': 'Matrix管理服务',
+                'digitalHuman': '数字人服务'
+            };
+            return names[service] || service;
+        }
+
+        // 显示API服务不可用的错误
+        function showApiServiceUnavailable() {
+            // 停止检查
+            if (window.serviceCheckInterval) {
+                clearInterval(window.serviceCheckInterval);
+            }
+            
+            // 创建错误提示
+            const errorDiv = document.createElement('div');
+            errorDiv.style.cssText = `
+                position: fixed;
+                top: 50%;
+                left: 50%;
+                transform: translate(-50%, -50%);
+                background: rgba(239, 68, 68, 0.95);
+                color: white;
+                padding: 32px;
+                border-radius: 12px;
+                text-align: center;
+                max-width: 400px;
+                z-index: 1000;
+                backdrop-filter: blur(10px);
+            `;
+            
+            errorDiv.innerHTML = `
+                <div style="width: 64px; height: 64px; background: rgba(255, 255, 255, 0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
+                    <span style="font-size: 32px;">❌</span>
+                </div>
+                <h3 style="font-size: 20px; font-weight: 600; margin-bottom: 8px;">后端服务未启动</h3>
+                <p style="margin-bottom: 16px; line-height: 1.5;">
+                    核心API服务无法连接，系统无法正常使用
+                </p>
+                <p style="font-size: 14px; opacity: 0.9;">
+                    请联系客服检查服务是否正常启动
+                </p>
+            `;
+            
+            document.body.appendChild(errorDiv);
+        }
+
+        // 显示API服务不可用的错误
+        function showApiServiceUnavailable() {
+            // 停止检查
+            if (window.serviceCheckInterval) {
+                clearInterval(window.serviceCheckInterval);
+            }
+            
+            // 创建错误提示
+            const errorDiv = document.createElement('div');
+            errorDiv.style.cssText = `
+                position: fixed;
+                top: 50%;
+                left: 50%;
+                transform: translate(-50%, -50%);
+                background: rgba(239, 68, 68, 0.95);
+                color: white;
+                padding: 32px;
+                border-radius: 12px;
+                text-align: center;
+                max-width: 400px;
+                z-index: 1000;
+                backdrop-filter: blur(10px);
+            `;
+            
+            errorDiv.innerHTML = `
+                <div style="width: 64px; height: 64px; background: rgba(255, 255, 255, 0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
+                    <span style="font-size: 32px;">❌</span>
+                </div>
+                <h3 style="font-size: 20px; font-weight: 600; margin-bottom: 8px;">核心服务未启动</h3>
+                <p style="margin-bottom: 16px; line-height: 1.5;">
+                    核心API服务在5分钟内未能成功启动
+                </p>
+                <p style="font-size: 14px; opacity: 0.9;">
+                    请联系客服检查服务是否正常启动
+                </p>
+            `;
+            
+            document.body.appendChild(errorDiv);
+        }
+
+        // 检查API服务是否可用（专门用于核心服务）
+        async function checkApiServiceAvailability() {
+            const maxTime = 5 * 60 * 1000; // 5分钟
+            const startTime = Date.now();
+            const checkInterval = 5000; // 每5秒检查一次
+            
+            console.log('🔍 开始检查核心API服务状态...');
+            
+            window.apiCheckInterval = setInterval(async () => {
+                const elapsedTime = Date.now() - startTime;
+                const elapsedMinutes = Math.floor(elapsedTime / 60000);
+                const elapsedSeconds = Math.floor((elapsedTime % 60000) / 1000);
+                console.log(`📊 API服务检查中... (已运行 ${elapsedMinutes}分${elapsedSeconds}秒)`);
+                
+                const isApiHealthy = await checkServiceHealth('api');
+                
+                if (isApiHealthy) {
+                    console.log('✅ API服务已启动成功，开始检查其他服务');
+                    updateServiceStatus('api', 'success', '运行正常');
+                    serviceStatus.api.healthy = true;
+                    serviceStatus.api.started = true;
+                    clearInterval(window.apiCheckInterval);
+                    // 开始检查其他服务
+                    checkOtherServices();
+                } else {
+                    // 如果还未到5分钟，保持检查中状态
+                    if (elapsedTime < maxTime) {
+                        updateServiceStatus('api', 'loading', '检查中...');
+                    } else {
+                        // 超过5分钟，显示连接失败
+                        console.error('❌ API服务5分钟内未能启动');
+                        updateServiceStatus('api', 'error', '连接失败');
+                        showApiServiceUnavailable();
+                        clearInterval(window.apiCheckInterval);
+                    }
+                }
+                
+                updateProgress();
+            }, checkInterval);
+            
+            // 初始延迟1秒后开始检查
+            setTimeout(() => {
+                console.log('🚀 开始定时检查API服务状态');
+            }, 1000);
+        }
+
+        // 检查其他服务
+        async function checkOtherServices() {
+            const maxTime = 5 * 60 * 1000; // 5分钟
+            const startTime = Date.now();
+            const checkInterval = 5000; // 每5秒检查一次
+            
+            console.log('🔍 开始检查其他服务状态...');
+            
+            // 过滤掉已经健康的API服务
+            const otherServices = services.filter(service => service !== 'api');
+            
+            window.serviceCheckInterval = setInterval(async () => {
+                const elapsedTime = Date.now() - startTime;
+                const elapsedMinutes = Math.floor(elapsedTime / 60000);
+                const elapsedSeconds = Math.floor((elapsedTime % 60000) / 1000);
+                console.log(`📊 其他服务检查中... (已运行 ${elapsedMinutes}分${elapsedSeconds}秒)`);
+                
+                let allHealthy = true;
+                
+                for (const service of otherServices) {
+                    if (serviceStatus[service].healthy) {
+                        continue; // 已经健康的服务不再检查
+                    }
+                    
+                    const isHealthy = await checkServiceHealth(service);
+                    
+                    if (isHealthy) {
+                        updateServiceStatus(service, 'success', '运行正常');
+                        serviceStatus[service].healthy = true;
+                        serviceStatus[service].started = true;
+                    } else {
+                        allHealthy = false;
+                        // 如果还未到5分钟，保持检查中状态
+                        if (elapsedTime < maxTime) {
+                            updateServiceStatus(service, 'loading', '检查中...');
+                        } else {
+                            // 超过5分钟，显示连接失败
+                            updateServiceStatus(service, 'error', '连接失败');
+                        }
+                    }
+                }
+                
+                updateProgress();
+                
+                // 如果所有服务都健康，停止检查并跳转
+                if (allHealthy) {
+                    console.log('✅ 所有服务已启动完成');
+                    clearInterval(window.serviceCheckInterval);
+                    showLoadingComplete();
+                } else if (elapsedTime >= maxTime) {
+                    console.log('⚠️ 其他服务达到5分钟超时，准备跳转登录页面');
+                    clearInterval(window.serviceCheckInterval);
+                    
+                    // 获取未启动的服务列表（排除API服务，因为它已经启动）
+                    const failedServices = otherServices.filter(service => !serviceStatus[service].healthy);
+                    if (failedServices.length > 0) {
+                        showServiceUnavailableAlert(failedServices);
+                    } else {
+                        showLoadingComplete();
+                    }
+                }
+            }, checkInterval);
+        }
+
+        // 浏览器环境中的主检查函数
+        async function checkAllServices() {
+            console.log('🔍 开始全面服务状态检查...');
+            
+            // 首先检查API服务，成功后再检查其他服务
+            await checkApiServiceAvailability();
+        }
+
+        // Electron 环境的事件监听
+        if (ipcRenderer) {
+            // 监听来自主进程的服务状态更新
+            ipcRenderer.on('backend-services-status', (event, status) => {
+                console.log('收到服务状态更新:', status);
+                
+                for (const [serviceName, serviceInfo] of Object.entries(status)) {
+                    const serviceKey = serviceName.replace('-service', '');
+                    if (services.includes(serviceKey)) {
+                        if (serviceInfo.status === 'running') {
+                            serviceStatus[serviceKey].started = true;
+                            updateServiceStatus(serviceKey, 'loading', '检查健康状态...');
+                        } else if (serviceInfo.status === 'stopped') {
+                            serviceStatus[serviceKey].started = false;
+                            updateServiceStatus(serviceKey, 'error', '服务停止');
+                        }
+                    }
+                }
+                updateProgress();
+            });
+
+            ipcRenderer.on('backend-services-health', (event, healthStatus) => {
+                console.log('收到健康检查状态:', healthStatus);
+                
+                for (const [serviceName, health] of Object.entries(healthStatus)) {
+                    const serviceKey = serviceName.replace('-service', '');
+                    if (services.includes(serviceKey)) {
+                        if (health === 'healthy') {
+                            serviceStatus[serviceKey].healthy = true;
+                            updateServiceStatus(serviceKey, 'success', '运行正常');
+                        } else if (health === 'error') {
+                            serviceStatus[serviceKey].healthy = false;
+                            updateServiceStatus(serviceKey, 'error', '连接失败');
+                        } else {
+                            serviceStatus[serviceKey].healthy = false;
+                            updateServiceStatus(serviceKey, 'loading', '检查中...');
+                        }
+                    }
+                }
+                updateProgress();
+            });
+
+            ipcRenderer.on('backend-services-error', (event, error) => {
+                console.error('服务启动错误:', error);
+                document.getElementById('loadingTitle').textContent = '服务启动失败';
+            });
+        } else {
+            // 浏览器环境：启动主动检查
+            console.log('🌐 检测到浏览器环境，启动服务主动检查');
+            checkAllServices();
+        }
+
+        // 初始化所有服务为加载状态
+        services.forEach(service => {
+            updateServiceStatus(service, 'loading', '启动中...');
+        });
+
+        console.log(`🚀 服务加载页面已准备就绪 (环境: ${isElectron ? 'Electron' : 'Browser'})`);
+    </script>
+</body>
+</html>
